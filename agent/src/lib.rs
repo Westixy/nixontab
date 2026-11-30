@@ -257,7 +257,8 @@ impl Tool for WriteFile {
 
 const PREAMBLE: &str = "You are the assistant of nixontab: a NixOS (aarch64) system running \
 in the user's browser tab, on unkernel (Linux compiled to WebAssembly, user programs on a \
-JIT-compiled CPU). You act on it with your tools, as root. The machine is slower than \
+JIT-compiled CPU). You act on it with your tools, as the user `user` (home /home/user), \
+with passwordless sudo for system changes. The machine is slower than \
 native, so prefer few, targeted commands and keep outputs short (head, tail, grep). \
 It has network access (TCP through the nixontab server) and Nix with cache.nixos.org: \
 `nix shell nixpkgs#<pkg>` works for a quick tool; the system itself is declared in \

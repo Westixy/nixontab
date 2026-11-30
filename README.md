@@ -11,9 +11,25 @@ The whole system is declared in Nix: one configuration, built into a static site
 
 - **A real NixOS**: systemd, networkd, Nix with cache.nixos.org (aarch64 is cached: building
   the guest compiles nothing), several CPUs (SMP, one worker per CPU, needs cross-origin isolation).
-- **Your changes are kept**: the root is an overlay on the read-only image; changes go to
-  unkernel's data disk in OPFS and survive reloads (one tab at a time; another tab runs on a
-  throwaway copy).
+- **Your session is kept** (one tab at a time; another tab runs a throwaway copy), on
+  unkernel's data disk in OPFS (`nix/persist.nix`):
+  - your state: `/home`, `/root`, `/etc/nixos`, uid/gid allocations (bind mounts);
+  - the Nix store as a cache (what you added is not downloaded again; when the image
+    changes, the store's database is rebuilt: the new system, plus your paths whose
+    closure is still there);
+  - everything else of the root is throwaway; secrets are meant for `/run`.
+- **Suspend and resume**: when the tab is hidden, the running machine is saved (~200 MiB in
+  OPFS, under a second); the next visit resumes it in ~3 s instead of a ~15 s boot
+  (processes, terminals' shells and all). A save is only resumed with the very disk it was
+  taken with: if the disk changed since, it boots instead.
+- **A user**: `user` (uid 1000, passwordless sudo); terminals, files and the assistant run
+  as `user`.
+- **Boot menu** (Leptos, like a boot loader's): "Resume my session" or "Fresh boot" (↑/↓),
+  a 3 s countdown, any key opens the settings —
+  CPUs and memory (bounds computed for the device: cores, reported memory, 4 GiB for the
+  wasm32 kernel), the disk (size up to the browser's free storage, keep the changes or run a
+  throwaway copy, erase the changes and start over from the image); the choice can be
+  remembered. `?boot=now` skips it, `?boot=menu` opens the settings at once.
 - **Boot splash** (Leptos): progress by boot stage, with the live console log blurred behind
   (click to bring it into focus).
 - **Workbench** ([monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api)):
@@ -39,9 +55,11 @@ The guest image (~600 MB) is read lazily over HTTP: a boot fetches about 50 MB.
 ## How it boots
 
 unkernel's base initramfs mounts the image (erofs, `LABEL=kwroot`) read-only under an
-overlay (its kw layer with `kwbox`, then the writable upper on the data disk) and runs
-`/usr/local/sbin/kw-init`, which starts NixOS's stage 2 (`boot.isContainer`: no kernel or
-initrd of our own). In the guest, `kwtty` (`kwbox tty serve`, a systemd unit) serves the
+overlay (its kw layer with `kwbox`, then a throwaway tmpfs layer: the kernel boots with
+`kw.root=initramfs`, and `psi=0` so that snapshots can park every CPU), mounts the data
+disk on `/data` and runs `/usr/local/sbin/kw-init` (`nix/persist.nix`): it mounts the
+user's state and the store cache, makes the Nix database when the image changed, then
+starts NixOS's stage 2 (`boot.isContainer`: no kernel or initrd of our own). In the guest, `kwtty` (`kwbox tty serve`, a systemd unit) serves the
 host's `spawn()`/`exec()` over vsock: terminals, the explorer and the agent's tools use it.
 
 ## Layout
@@ -50,9 +68,10 @@ host's `spawn()`/`exec()` over vsock: terminals, the explorer and the agent's to
 |---|---|
 | `flake.nix` | everything: guest, image, site, server, apps |
 | `nix/guest.nix`, `nix/guest-etc.nix` | the NixOS guest (aarch64, unkernel glue: kwtty, console, udev coldplug); its own flake is shipped to `/etc/nixos` |
+| `nix/persist.nix` | what is kept (state), what is a cache (store), kw-init |
 | `nix/image.nix` | system closure → unkernel distro image (erofs, zstd) |
 | `nix/unkernel.nix` | unkernel runtime, from npm |
-| `ui/` | the page: Vite + monaco-vscode-api, VM wiring (`vm.ts`), guest file system, terminals, host RPC |
+| `ui/` | the page: Vite + monaco-vscode-api, VM wiring (`vm.ts`), suspend/resume (`session.ts`), guest file system, terminals, host RPC |
 | `shell/` | Leptos components: splash, agent view |
 | `agent/` | the agent (Rust + Rig → wasm32) |
 | `server/` | nixontabd: static site, WISP relay, LLM relay |
@@ -64,6 +83,8 @@ host's `spawn()`/`exec()` over vsock: terminals, the explorer and the agent's to
 nix build .#site                                              # → result
 bun tests/boot.mjs result                                     # boot + systemd, exec, pty, network, nix (host sockets)
 WISP=ws://127.0.0.1:8080/wisp/ bun tests/boot.mjs result      # same, network through a running nixontabd
+nix build .#image-next -o result-next
+node tests/session.mjs result result-next/                     # state across reboots and an image update (Bun crashes on the 3rd kernel)
 node tests/agent-node.mjs result                              # agent wasm vs. the APIs, bogus keys
 node tests/agent-live.mjs result .secret.conf                 # agent vs. a real endpoint (url/token/model[/type])
 CHROMIUM=… PUPPETEER=… BASE_URL=http://127.0.0.1:8080/ node tests/ui-smoke.mjs result out/   # browser (HEADED=1: visible)
@@ -73,13 +94,13 @@ CHROMIUM=… PUPPETEER=… BASE_URL=http://127.0.0.1:8080/ node tests/ui-smoke.m
 
 ## Status
 
-Verified (Bun and Chromium): boot to `multi-user.target` in ~18 s (no failed unit),
-4 CPUs, exec and ptys as root, DHCP + HTTPS through WISP, `nix-store -r` from
-cache.nixos.org, workbench with explorer and terminals, root changes kept across reloads.
+Verified (Bun, Node and Chromium): boot to `multi-user.target` in ~15 s (no failed unit),
+4 CPUs, exec and ptys as `user` (and root), DHCP + HTTPS through WISP, `nix-store -r` from
+cache.nixos.org, workbench with explorer and terminals, the user's state and store cache
+across reboots and an image update, suspend (0.8 s, ~190 MiB) and resume (3 s) in Chromium.
 
 Next:
-- Boot time: trim services; resume from an unkernel snapshot (disks must match).
-- Persistence policy: keep the user's changes but not `/nix/store` (re-substituted)
-  nor secrets (delivered at login, in `/run`).
+- Secrets delivered at session start, in `/run`.
+- Reach the guest's servers from the page (a port proxy over `vm.fetch`/`connect`).
 - Server side: the same image under Bun (`createKernel` in Node mode) for remote sessions.
 - Per-user configs built on a server, binary cache, remote `nix develop`.

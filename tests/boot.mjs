@@ -12,7 +12,8 @@ const ts = () => `${((performance.now() - t0) / 1000).toFixed(1)}s`;
 const net = process.env.WISP
   ? { kind: "net", backend: { kind: "wisp", servers: process.env.WISP } }
   : { kind: "net", backend: { kind: "direct" } };
-const vm = await createKernel({ distro: `${site}/guest/nixos.erofs`, cpus: Number(cpus), net });
+const { cmdline } = JSON.parse(await (await import("node:fs/promises")).readFile(`${site}/guest/manifest.json`, "utf8"));
+const vm = await createKernel({ distro: `${site}/guest/nixos.erofs`, cmdline, cpus: Number(cpus), net });
 let log = "";
 vm.onOutput((b) => { log += new TextDecoder().decode(b); });
 const fail = async (why) => {
@@ -38,7 +39,14 @@ async function check(name, cmd, ok, timeout = 120) {
 await check("boot: systemd answers", "cat /proc/1/comm; uname -m; nproc", (o) => /systemd/.test(o) && /aarch64/.test(o), 300);
 await check("multi-user, failed units", "systemctl is-system-running --wait; systemctl --failed --no-legend; systemd-analyze | head -1",
   (o) => /running|degraded/.test(o), 300);
-await check("whoami / home", "id -un; pwd", (o) => /^root/.test(o));
+await check("root: whoami / home", "id -un; pwd", (o) => /^root\n\/root$/.test(o));
+const asUser = async (cmd) => { const r = await vm.exec("/bin/sh", ["-lc", cmd], { user: "user" }).catch((e) => ({ stdout: "", stderr: String(e), exitCode: -1 })); return { ...r, out: (r.stdout + r.stderr).trim() }; };
+{
+  const r = await asUser("id -un; pwd; sudo -n true && echo sudo-ok");
+  const pass = r.exitCode === 0 && /^user\n\/home\/user\nsudo-ok$/.test(r.out);
+  results.push(pass);
+  console.log(`${pass ? "ok  " : "FAIL"} [${ts()}] user: whoami / home / sudo\n${r.out.replace(/^/gm, "     ")}`);
+}
 await check("network: DHCP", "ip -4 -br addr show eth0", (o) => /10\.0\.2\./.test(o));
 await check("network: HTTPS", "curl -sS -o /dev/null -w '%{http_code}' https://cache.nixos.org/nix-cache-info", (o) => o === "200");
 const hello = "/nix/store/67xf635fy5p8pryn15rwfc5iz63gk0kx-hello-2.12.3"; // aarch64, nixpkgs 9aa1957

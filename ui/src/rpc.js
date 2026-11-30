@@ -3,13 +3,13 @@
 // The agent Web Worker uses the same methods. This is the "system API".
 const enc = new TextEncoder();
 
-import { AS_ROOT } from "./vm";
+import { AS_USER } from "./vm";
 
 /** @param {import('./vm').Vm} vm */
 export function createHost(vm) {
   const agent = makeAgentRelay();
   const file = (script, path, opts = {}) =>
-    vm.kernel.exec("/bin/sh", ["-c", script, "sh", path], { ...AS_ROOT, ...opts }).then((r) => {
+    vm.kernel.exec("/bin/sh", ["-c", script, "sh", path], { ...AS_USER, ...opts }).then((r) => {
       if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `${path}: exit ${r.exitCode}`);
       return r.stdout;
     });

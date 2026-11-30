@@ -17,6 +17,7 @@ runCommand "nixontab-site" { } ''
   {
     "image": "${image.imageId}",
     "toplevel": "${image.toplevel}",
+    "cmdline": "${image.cmdline}",
     "size": $(stat -Lc %s ${image}),
     "unkernel": "${unkernel.version}"
   }

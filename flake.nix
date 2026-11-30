@@ -25,6 +25,7 @@
         mkdir -p $out/nix
         cp ${./nix/guest.nix} $out/nix/guest.nix
         cp ${./nix/guest-etc.nix} $out/nix/guest-etc.nix
+        cp ${./nix/persist.nix} $out/nix/persist.nix
         cat > $out/flake.nix <<'EOF'
         {
           description = "nixontab guest: this machine's configuration";
@@ -52,7 +53,14 @@
         unkernel = pkgs.callPackage ./nix/unkernel.nix { };
         # aarch64 derivations (the image's /bin/sh) build here through binfmt,
         # or come from the cache.
-        image = pkgs.callPackage ./nix/image.nix { inherit toplevel; bash = guest.pkgs.bashInteractive; };
+        image = pkgs.callPackage ./nix/image.nix { nixos = guest; };
+        # Test fixture (tests/session.mjs): the next release of the image, one
+        # more package, booted on a data disk the current one wrote.
+        image-next = pkgs.callPackage ./nix/image.nix {
+          nixos = guest.extendModules {
+            modules = [ ({ pkgs, ... }: { environment.systemPackages = [ pkgs.jq ]; }) ];
+          };
+        };
         agent = wasmCrate { pname = "nixontab-agent"; src = ./agent; wasmName = "nixontab_agent"; };
         shell = wasmCrate { pname = "nixontab-shell"; src = ./shell; wasmName = "nixontab_shell"; };
         ui = pkgs.callPackage ./nix/ui.nix { };

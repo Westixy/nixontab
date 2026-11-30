@@ -10,19 +10,14 @@ let
   kwbox = "/usr/bin/kwbox"; # unkernel's tools, from its kw layer (static aarch64)
 in
 {
-  imports = [ ./guest-etc.nix ];
+  imports = [ ./guest-etc.nix ./persist.nix ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
   system.stateVersion = "26.05";
   boot.isContainer = true; # kernel and initramfs are unkernel's
 
-  # The image is a closure: register it in the Nix DB on first boot (same
-  # trick as the NixOS ISO).
-  boot.postBootCommands = ''
-    if [ -f /nix-path-registration ]; then
-      ${config.nix.package}/bin/nix-store --load-db < /nix-path-registration && rm /nix-path-registration
-    fi
-  '';
+  # The Nix database (the image's registration), the user's state and the
+  # store cache: kw-init, before stage 2 (persist.nix).
 
   # --- Network: unkernel's NIC, DHCP from its user-mode stack (10.0.2.0/24).
   # TCP goes out through nixontabd's WISP relay (browser) or host sockets (Bun).
@@ -89,6 +84,17 @@ in
   services.timesyncd.enable = false; # the host's clock
   systemd.oomd.enable = false;
 
+  # The user: terminals, files and the assistant run as `user` (unkernel's
+  # kwtty runs sessions as uid 1000 by default); root through sudo.
+  users.users.user = {
+    isNormalUser = true;
+    uid = 1000;
+    description = "nixontab user";
+    extraGroups = [ "wheel" ];
+    initialHashedPassword = "";
+  };
+  security.sudo.wheelNeedsPassword = false;
+  nix.settings.trusted-users = [ "root" "@wheel" ];
   users.users.root.initialHashedPassword = "";
   environment.systemPackages = with pkgs; [ git vim htop curl ];
 }

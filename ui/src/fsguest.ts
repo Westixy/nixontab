@@ -1,4 +1,4 @@
-// `nixontab://` file system: the guest's files, through exec() as root (the
+// `nixontab://` file system: the guest's files, through exec() as the user (the
 // guest's root is an overlay on a block device: the host cannot read it
 // directly). Paths go to the guest as arguments, never into the script.
 import {
@@ -9,7 +9,7 @@ import {
   type IFileSystemProviderWithFileReadWriteCapability
 } from '@codingame/monaco-vscode-files-service-override'
 import * as vscode from 'vscode'
-import { AS_ROOT, type Kernel } from './vm'
+import { AS_USER, type Kernel } from './vm'
 
 const err = (msg: string, code: FileSystemProviderErrorCode) => FileSystemProviderError.create(msg, code)
 
@@ -41,7 +41,7 @@ export class GuestFileSystem implements IFileSystemProviderWithFileReadWriteCapa
   private async sh(script: string, paths: string[], opts: { input?: Uint8Array; buffer?: boolean } = {}): Promise<any> {
     await this.booted
     const r = await this.kernel.exec('/bin/sh', ['-c', script, 'sh', ...paths],
-      { ...AS_ROOT, input: opts.input, ...(opts.buffer ? { encoding: 'buffer' } : {}) } as any)
+      { ...AS_USER, input: opts.input, ...(opts.buffer ? { encoding: 'buffer' } : {}) } as any)
     if (r.exitCode === 0) return r.stdout
     const msg = (typeof r.stderr === 'string' ? r.stderr : new TextDecoder().decode(r.stderr)).trim() || `${paths[0]}: error ${r.exitCode}`
     throw err(msg, codes[r.exitCode ?? -1] ?? FileSystemProviderErrorCode.Unknown)

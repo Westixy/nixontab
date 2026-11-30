@@ -43,7 +43,7 @@ import '@codingame/monaco-vscode-rust-default-extension'
 import * as vscode from 'vscode'
 import { GuestFileSystem } from './fsguest'
 import { GuestTerminalBackend } from './terminal'
-import type { Vm } from './vm'
+import { HOME, type Vm } from './vm'
 
 type WorkerSpec = { url: URL; options: WorkerOptions }
 const workers: Record<string, WorkerSpec> = {
@@ -57,7 +57,7 @@ const workers: Record<string, WorkerSpec> = {
   getWorkerOptions: (_: string, label: string) => workers[label]?.options
 }
 
-export const ROOT = vscode.Uri.from({ scheme: 'nixontab', path: '/root' })
+export const ROOT = vscode.Uri.from({ scheme: 'nixontab', path: HOME })
 
 export interface WorkbenchHooks {
   mountAgent(el: HTMLElement): { dispose(): void }

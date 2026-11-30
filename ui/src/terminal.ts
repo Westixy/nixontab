@@ -7,7 +7,7 @@ import {
   type ITerminalChildProcess
 } from '@codingame/monaco-vscode-terminal-service-override'
 import * as vscode from 'vscode'
-import type { Pty, Vm } from './vm'
+import { HOME, type Pty, type Vm } from './vm'
 
 export class GuestTerminalBackend extends SimpleTerminalBackend {
   constructor(private readonly vm: Vm) { super() }
@@ -32,7 +32,7 @@ export class GuestTerminalBackend extends SimpleTerminalBackend {
           if (waiting) data.fire('\r\x1b[K')
           if (closed) return
           try {
-            pty = await vm.openPty({ cols: size.cols, rows: size.rows, cwd: '/root' })
+            pty = await vm.openPty({ cols: size.cols, rows: size.rows })
           } catch (e) {
             data.fire(`\r\n\x1b[31mcannot open a shell: ${(e as Error).message}\x1b[0m\r\n`)
             return
@@ -71,6 +71,6 @@ export class GuestTerminalBackend extends SimpleTerminalBackend {
       override clearBuffer(): void {}
       override sendSignal(signal: string): void { pty?.kill(signal) }
     }
-    return new GuestProcess(1, 1, '/root', data.event)
+    return new GuestProcess(1, 1, HOME, data.event)
   }
 }

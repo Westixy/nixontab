@@ -5,7 +5,8 @@
 //!
 //! Before the boot, a boot menu (`configure()`), like a boot loader's: a
 //! short countdown, then the machine starts as configured; any key (or
-//! "Configure") stops it and shows the machine's knobs (CPUs, memory).
+//! "Configure") stops it and shows the machine's knobs (CPUs, memory) and
+//! its disk (size, keep the changes or not, start over from the image).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -37,6 +38,14 @@ const STEPS: &[Step] = &[
     Step { id: "login", label: "Opening a session", marker: Some(|l| l.contains("Reached target Multi-User System")) },
 ];
 
+/// Resuming a saved session: no boot, the log stays quiet.
+const RESUME_STEPS: &[Step] = &[
+    Step { id: "emulator", label: "Loading unkernel (Linux on WebAssembly)", marker: None },
+    Step { id: "session", label: "Reading the saved session", marker: None },
+    Step { id: "restore", label: "Resuming the machine", marker: None },
+    Step { id: "reconnect", label: "Reconnecting", marker: None },
+];
+
 const LOG_MAX: usize = 200_000;
 const STALL_MS: f64 = 90_000.0;
 const PREF_KEY: &str = "nixontab.splash.clear";
@@ -45,6 +54,8 @@ const SNOWFLAKE: &str = r##"<svg viewBox="-50 -50 100 100" aria-hidden="true"><g
 
 #[derive(Clone, Copy)]
 struct Model {
+    /// The steps shown: a boot's, or a resume's.
+    steps: RwSignal<&'static [Step]>,
     /// When the boot started (after the boot menu).
     t0: StoredValue<f64>,
     current: RwSignal<i32>,
@@ -90,6 +101,19 @@ struct BootOptions {
     /// What boots, e.g. "NixOS 26.05 · aarch64".
     #[serde(default)]
     label: String,
+    /// A saved session to resume (what the entry says about it), if any:
+    /// then the first entry, and the default.
+    #[serde(default)]
+    resume: Option<String>,
+    /// The data disk's size, when it can be kept (None: it cannot).
+    #[serde(rename = "diskGiB", default)]
+    disk_gib: Option<Knob>,
+    /// Keep the root's changes on the data disk (else: a throwaway copy).
+    #[serde(default)]
+    keep: bool,
+    /// Why the changes cannot be kept here, if they cannot.
+    #[serde(rename = "keepBlocked", default)]
+    keep_blocked: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -97,6 +121,13 @@ struct BootChoice {
     cpus: f64,
     #[serde(rename = "memoryMiB")]
     memory_mib: f64,
+    #[serde(rename = "diskGiB")]
+    disk_gib: Option<f64>,
+    keep: bool,
+    /// Erase the kept changes before this boot (never remembered).
+    reset: bool,
+    /// Resume the saved session instead of booting.
+    resume: bool,
     remember: bool,
 }
 
@@ -105,10 +136,32 @@ struct Menu {
     opts: BootOptions,
     cpus: RwSignal<f64>,
     memory_mib: RwSignal<f64>,
+    disk_gib: Option<RwSignal<f64>>,
+    keep: RwSignal<bool>,
+    reset: RwSignal<bool>,
     remember: RwSignal<bool>,
     editing: RwSignal<bool>,
+    /// The entry chosen: 0 resumes the saved session when there is one.
+    entry: RwSignal<usize>,
+    /// The countdown stopped (an entry was chosen with the arrows).
+    paused: RwSignal<bool>,
     /// Seconds left on the countdown.
     left: RwSignal<f64>,
+}
+
+impl Menu {
+    /// The saved session's entry is chosen.
+    fn resuming(&self) -> bool {
+        self.opts.resume.is_some() && self.entry.get_untracked() == 0
+    }
+
+    /// Open the settings: they are the boot's (a session resumes as it was).
+    fn configure(&self) {
+        if self.opts.resume.is_some() {
+            self.entry.set(1);
+        }
+        self.editing.set(true);
+    }
 }
 
 fn fmt_memory(mib: f64) -> String {
@@ -117,6 +170,10 @@ fn fmt_memory(mib: f64) -> String {
     }
     let s = format!("{:.2}", mib / 1024.0);
     format!("{} GiB", s.trim_end_matches('0').trim_end_matches('.'))
+}
+
+fn fmt_disk(gib: f64) -> String {
+    format!("{gib:.0} GiB")
 }
 
 fn fmt_cpus(n: f64) -> String {
@@ -129,7 +186,8 @@ impl Model {
     }
 
     fn step(&self, id: &str) {
-        let Some(i) = STEPS.iter().position(|s| s.id == id) else { return };
+        let steps = self.steps.get_untracked();
+        let Some(i) = steps.iter().position(|s| s.id == id) else { return };
         let i = i as i32;
         let current = self.current.get_untracked();
         if i <= current {
@@ -143,7 +201,7 @@ impl Model {
         });
         self.current.set(i);
         self.last_change.set(now_ms());
-        self.now_text.set(format!("{}…", STEPS[i as usize].label));
+        self.now_text.set(format!("{}…", steps[i as usize].label));
     }
 
     fn set_clear(&self, on: bool) {
@@ -168,6 +226,7 @@ impl Splash {
         let model = Model {
             t0: StoredValue::new(now_ms()),
             current: RwSignal::new(-1),
+            steps: RwSignal::new(STEPS),
             times: RwSignal::new(vec![None; STEPS.len()]),
             now_text: RwSignal::new("Starting…".into()),
             elapsed: RwSignal::new(0.0),
@@ -210,8 +269,13 @@ impl Splash {
         let menu = Menu {
             cpus: RwSignal::new(opts.cpus.value),
             memory_mib: RwSignal::new(opts.memory_mib.value),
+            disk_gib: opts.disk_gib.as_ref().map(|k| RwSignal::new(k.value)),
+            keep: RwSignal::new(opts.keep && opts.keep_blocked.is_none()),
+            reset: RwSignal::new(false),
             remember: RwSignal::new(opts.remember),
             editing: RwSignal::new(opts.seconds <= 0.0),
+            entry: RwSignal::new(0),
+            paused: RwSignal::new(false),
             left: RwSignal::new(opts.seconds),
             opts,
         };
@@ -234,6 +298,10 @@ impl Splash {
                 let choice = BootChoice {
                     cpus: menu.cpus.get_untracked(),
                     memory_mib: menu.memory_mib.get_untracked(),
+                    disk_gib: menu.disk_gib.map(|d| d.get_untracked()),
+                    keep: menu.keep.get_untracked(),
+                    reset: menu.keep.get_untracked() && menu.reset.get_untracked(),
+                    resume: menu.resuming(),
                     remember: menu.remember.get_untracked(),
                 };
                 model.menu.set(None);
@@ -248,7 +316,7 @@ impl Splash {
             let (menu, finish) = (menu.clone(), finish.clone());
             set_interval_with_handle(
                 move || {
-                    if menu.editing.get_untracked() {
+                    if menu.editing.get_untracked() || menu.paused.get_untracked() {
                         return;
                     }
                     let left = ((deadline - now_ms()) / 1000.0).max(0.0);
@@ -264,12 +332,18 @@ impl Splash {
         let keys = {
             let (menu, finish) = (menu.clone(), finish.clone());
             window_event_listener(ev::keydown, move |e| {
-                if e.key() == "Enter" {
+                let key = e.key();
+                if key == "Enter" {
                     e.prevent_default();
                     finish();
-                } else if !menu.editing.get_untracked() && !matches!(e.key().as_str(), "Shift" | "Control" | "Alt" | "Meta") {
+                } else if matches!(key.as_str(), "ArrowUp" | "ArrowDown") && menu.opts.resume.is_some() && !menu.editing.get_untracked() {
+                    // Choose an entry, as in a boot loader; the countdown stops.
                     e.prevent_default();
-                    menu.editing.set(true);
+                    menu.paused.set(true);
+                    menu.entry.set(if key == "ArrowUp" { 0 } else { 1 });
+                } else if !menu.editing.get_untracked() && !matches!(key.as_str(), "Shift" | "Control" | "Alt" | "Meta") {
+                    e.prevent_default();
+                    menu.configure();
                 }
             })
         };
@@ -286,6 +360,14 @@ impl Splash {
 
     pub fn step(&self, id: &str) {
         self.model.step(id);
+    }
+
+    /// Show a resume's steps instead of a boot's (before the first step).
+    pub fn resuming(&self) {
+        let steps = RESUME_STEPS;
+        self.model.steps.set(steps);
+        self.model.times.set(vec![None; steps.len()]);
+        self.model.current.set(-1);
     }
 
     /// Raw console bytes: shown in the background log, scanned for steps.
@@ -318,7 +400,7 @@ impl Splash {
 
     fn scan(&self, line: &str) {
         let current = self.model.current.get_untracked();
-        for step in STEPS.iter().skip((current + 1).max(0) as usize) {
+        for step in self.model.steps.get_untracked().iter().skip((current + 1).max(0) as usize) {
             if step.marker.is_some_and(|m| m(line)) {
                 self.model.step(step.id);
                 break;
@@ -337,7 +419,7 @@ impl Splash {
         }
         let t = model.secs();
         model.times.update(|times| times.iter_mut().for_each(|x| { x.get_or_insert(t); }));
-        model.current.set(STEPS.len() as i32);
+        model.current.set(model.steps.get_untracked().len() as i32);
         model.now_text.set(format!("Ready in {t:.1}s"));
         let handle = self.handle.clone();
         set_timeout(move || model.leaving.set(true), Duration::from_millis(600));
@@ -355,18 +437,52 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
     let boot = move |_| m.on_boot.with_value(|f| if let Some(f) = f { f() });
     let configure = {
         let menu = menu.clone();
-        move |_| menu.editing.set(true)
+        move |_| menu.configure()
     };
+    let choose = {
+        let menu = menu.clone();
+        move |i: usize| {
+            let menu = menu.clone();
+            move |_| {
+                menu.paused.set(true);
+                menu.entry.set(i);
+            }
+        }
+    };
+    let entry = menu.entry;
+    let has_resume = menu.opts.resume.is_some();
+    let boot_index = usize::from(has_resume);
+    let resume_entry = menu.opts.resume.clone().map(|detail| {
+        let choose = choose.clone();
+        view! {
+            <button type="button" class="entry" class:selected=move || entry.get() == 0 on:click=choose(0)>
+                <span class="os">"Resume my session"</span>
+                <b class="machine">{detail}</b>
+            </button>
+        }
+    });
     let defaults = {
         let menu = menu.clone();
         move |_| {
             menu.cpus.set(menu.opts.cpus.default);
             menu.memory_mib.set(menu.opts.memory_mib.default);
+            if let (Some(d), Some(k)) = (menu.disk_gib, &menu.opts.disk_gib) {
+                d.set(k.default);
+            }
+            menu.keep.set(menu.opts.keep_blocked.is_none());
+            menu.reset.set(false);
         }
     };
     let summary = {
         let menu = menu.clone();
-        move || format!("{} · {}", fmt_cpus(menu.cpus.get()), fmt_memory(menu.memory_mib.get()))
+        move || {
+            let disk = match (menu.keep.get(), menu.disk_gib) {
+                (true, Some(d)) if menu.reset.get() => format!("{} disk, erased", fmt_disk(d.get())),
+                (true, Some(d)) => format!("{} disk", fmt_disk(d.get())),
+                _ => "throwaway disk".into(),
+            };
+            format!("{} · {} · {disk}", fmt_cpus(menu.cpus.get()), fmt_memory(menu.memory_mib.get()))
+        }
     };
     let seconds = menu.opts.seconds.max(0.001);
     let countdown = {
@@ -375,10 +491,10 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
     };
     let left = {
         let menu = menu.clone();
-        move || format!("Booting in {:.0}s", menu.left.get().ceil())
+        move || format!("{} in {:.0}s", if menu.opts.resume.is_some() && menu.entry.get() == 0 { "Resuming" } else { "Booting" }, menu.left.get().ceil())
     };
-    let knob = move |name: &'static str, k: Knob, value: RwSignal<f64>, fmt: fn(f64) -> String| {
-        let fixed = k.min >= k.max;
+    let knob = move |name: &'static str, k: Knob, value: RwSignal<f64>, fmt: fn(f64) -> String, off: Signal<bool>| {
+        let fixed = move || k.min >= k.max || off.get();
         view! {
             <label class="knob" class:fixed=fixed>
                 <span class="name">{name}</span>
@@ -389,14 +505,18 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
                 <small>{k.note.clone()}</small>
             </label>
         }
+        .into_any()
     };
     let settings = {
         let menu = menu.clone();
         move || {
             view! {
                 <div class="settings">
-                    {knob("CPUs", menu.opts.cpus.clone(), menu.cpus, fmt_cpus)}
-                    {knob("Memory", menu.opts.memory_mib.clone(), menu.memory_mib, fmt_memory)}
+                    <h2>"Machine"</h2>
+                    {knob("CPUs", menu.opts.cpus.clone(), menu.cpus, fmt_cpus, Signal::from(false))}
+                    {knob("Memory", menu.opts.memory_mib.clone(), menu.memory_mib, fmt_memory, Signal::from(false))}
+                    <h2>"Disk"</h2>
+                    {view_disk(menu.clone(), knob)}
                     <label class="remember">
                         <input type="checkbox" prop:checked=move || menu.remember.get()
                             on:change=move |e| menu.remember.set(event_target_checked(&e))/>
@@ -409,9 +529,12 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
     let editing = menu.editing;
     view! {
         <div class="menu" class:editing=move || editing.get()>
-            <div class="entry">
-                <span class="os">{menu.opts.label.clone()}</span>
-                <b class="machine">{summary}</b>
+            <div class="entries" role="listbox" aria-label="Boot entries">
+                {resume_entry}
+                <button type="button" class="entry" class:selected=move || entry.get() == boot_index on:click=choose(boot_index)>
+                    <span class="os">{if has_resume { format!("Fresh boot · {}", menu.opts.label) } else { menu.opts.label.clone() }}</span>
+                    <b class="machine">{summary}</b>
+                </button>
             </div>
             <Show when=move || editing.get() fallback=move || view! {
                 <div class="countdown"><i style=countdown.clone()></i></div>
@@ -422,7 +545,11 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
                 <Show when=move || !editing.get() fallback=move || view! {
                     <span class="hint-keys">"Enter to boot"</span>
                 }>
-                    <span class="left">{left.clone()}</span>
+                    <span class="left">{
+                        let left = left.clone();
+                        let paused = menu.paused;
+                        move || if paused.get() { if has_resume { "↑↓ to choose".to_string() } else { String::new() } } else { left() }
+                    }</span>
                 </Show>
                 <Show when=move || !editing.get()>
                     <button type="button" class="ghost" on:click=configure.clone()>"Configure"<kbd>"any key"</kbd></button>
@@ -430,9 +557,42 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
                 <Show when=move || editing.get()>
                     <button type="button" class="ghost" on:click=defaults.clone()>"Defaults"</button>
                 </Show>
-                <button type="button" class="primary" on:click=boot>"Boot"<kbd>"⏎"</kbd></button>
+                <button type="button" class="primary" on:click=boot>
+                    {move || if has_resume && entry.get() == 0 { "Resume" } else { "Boot" }}<kbd>"⏎"</kbd>
+                </button>
             </div>
         </div>
+    }
+}
+
+/// The disk part of the settings: keep the changes or not, its size, start over.
+fn view_disk(menu: Menu, knob: impl Fn(&'static str, Knob, RwSignal<f64>, fn(f64) -> String, Signal<bool>) -> AnyView) -> impl IntoView {
+    let keep = menu.keep;
+    let reset = menu.reset;
+    let blocked = menu.opts.keep_blocked.clone();
+    let can_keep = blocked.is_none();
+    let size = match (menu.opts.disk_gib.clone(), menu.disk_gib) {
+        (Some(k), Some(v)) => Some(knob("Size", k, v, fmt_disk, Signal::derive(move || !keep.get()))),
+        _ => None,
+    };
+    view! {
+        <div class="mode" role="radiogroup" aria-label="Changes to the system">
+            <button type="button" role="radio" aria-checked=move || keep.get().to_string() class:on=move || keep.get()
+                disabled=!can_keep on:click=move |_| keep.set(true)>
+                <b>"Keep my changes"</b><span>"saved in this browser (OPFS)"</span>
+            </button>
+            <button type="button" role="radio" aria-checked=move || (!keep.get()).to_string() class:on=move || !keep.get()
+                on:click=move |_| { keep.set(false); reset.set(false) }>
+                <b>"Throwaway"</b><span>"in memory, gone at reload"</span>
+            </button>
+        </div>
+        {blocked.map(|why| view! { <p class="note">{why}</p> })}
+        {size}
+        <label class="remember danger" class:fixed=move || !keep.get()>
+            <input type="checkbox" disabled=move || !keep.get() prop:checked=move || reset.get()
+                on:change=move |e| reset.set(event_target_checked(&e))/>
+            " Erase my changes at this boot (start over from the image)"
+        </label>
     }
 }
 
@@ -453,11 +613,12 @@ fn view_splash(m: Model) -> impl IntoView {
         }
     };
     let pct = move || {
-        let p = (m.current.get() as f64 / STEPS.len() as f64).clamp(0.0, 1.0);
+        let p = (m.current.get() as f64 / m.steps.get().len() as f64).clamp(0.0, 1.0);
         format!("width: {:.1}%", p * 100.0)
     };
     let steps = move || {
-        STEPS
+        m.steps
+            .get()
             .iter()
             .enumerate()
             .map(|(i, s)| {

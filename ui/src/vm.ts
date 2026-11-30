@@ -1,3 +1,5 @@
+import { ago, autoSave, dropSession, loadSession, saveSession, savedSession, type SessionMeta } from './session'
+
 // The VM: unkernel (Linux compiled to WebAssembly) running the NixOS image,
 // in a worker, loaded at runtime (not bundled) from /vendor/unkernel.
 //
@@ -14,6 +16,7 @@ export interface Kernel {
   exec(file: string, args: readonly string[] | undefined, opts: ExecOptions & { encoding: 'buffer' }): Promise<{ stdout: Uint8Array; stderr: Uint8Array; exitCode: number | null; signal: number | null }>
   spawn(file?: string, args?: readonly string[], opts?: PtyOptions): Promise<Pty>
   sync(opts?: { timeout?: number }): Promise<boolean>
+  snapshot(opts?: { dropCaches?: boolean }): Promise<unknown>
   stop(): Promise<unknown>
   readonly exited: Promise<{ code: number; reason?: string }>
 }
@@ -38,45 +41,80 @@ export interface Vm {
   onConsole(cb: (bytes: Uint8Array) => void): () => void
   /** kwtty answers: the system is up, terminals and exec work. */
   booted: Promise<void>
-  /** Where the root's changes live: "opfs" (kept), or "memory" (another tab has the disk). */
+  /** Where the user's changes live: "opfs" (kept), or "memory" (a throwaway session). */
   persistence: 'opfs' | 'memory'
-  /** A login shell on a fresh pty, as root. */
+  /** It resumed a saved session (no boot). */
+  resumed: boolean
+  /** Save the session now (it is also saved whenever the tab is hidden); null: not kept here. */
+  save(): Promise<SessionMeta | null>
+  /** A login shell on a fresh pty, as the user. */
   openPty(opts: { cols: number; rows: number; cwd?: string }): Promise<Pty>
-  /** `bash -c command` as root, stdout and stderr merged (as the agent's tools expect). */
+  /** `bash -c command` as the user, stdout and stderr merged (as the agent's tools expect). */
   exec(command: string, opts?: { cwd?: string; timeoutMs?: number; maxOutput?: number }): Promise<ExecResult>
 }
 
 const HISTORY_MAX = 512 * 1024
 const BASH = '/run/current-system/sw/bin/bash'
+/** The guest's user: terminals, files and the assistant (root through sudo). */
+export const USER = 'user'
+export const HOME = `/home/${USER}`
 /**
- * How the host runs things in the guest: as root, with NixOS's PATH (kwtty's
- * default PATH is a FHS one, empty on NixOS; login shells set their own).
+ * How the host runs things in the guest: as the user, with NixOS's PATH
+ * (kwtty's default PATH is a FHS one, empty on NixOS; login shells set their
+ * own). AS_ROOT: for the host's own chores only.
  */
-export const AS_ROOT = {
-  user: 'root',
-  env: { PATH: '/run/wrappers/bin:/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin' }
-} as const
+const PATH = [
+  '/run/wrappers/bin', `${HOME}/.nix-profile/bin`, `/etc/profiles/per-user/${USER}/bin`,
+  '/nix/var/nix/profiles/default/bin', '/run/current-system/sw/bin'
+].join(':')
+export const AS_USER = { user: USER, env: { PATH } } as const
+export const AS_ROOT = { user: 'root', env: { PATH } } as const
 const DISK_LOCK = 'nixontab-kwdata'
 const SETTINGS_KEY = 'nixontab.vm.settings'
 /** The kernel's memory is wasm32: 4 GiB at most (a memory64 build would lift it). */
 const MEMORY_MAX_MIB = 4096
 
+/** The disk never grows past this in the menu (it is sparse: only what is written is stored). */
+const DISK_MAX_GIB = 64
+const GiB = 2 ** 30
+
 /** The machine the boot menu configures. */
-export interface Settings { cpus: number; memoryMiB: number }
+export interface Settings {
+  cpus: number
+  memoryMiB: number
+  /** The data disk's size (it only grows), when the changes are kept. */
+  diskGiB?: number
+  /** Keep the root's changes on the data disk (OPFS), else a throwaway copy. */
+  keep: boolean
+  /** Erase the kept changes before this boot (never remembered). */
+  reset?: boolean
+  /** Resume the saved session instead of booting (never remembered). */
+  resume?: boolean
+}
 /** One knob of the boot menu: its bounds on this device, and why. */
 export interface Knob { min: number; max: number; step: number; value: number; default: number; note: string }
 
 export interface Prepared {
   unkernel: any
+  /** The kernel command line the image wants (its manifest). */
+  cmdline?: string
+  /** This image and unkernel: what a saved session must have run. */
+  image?: string
+  unkernelVersion?: string
+  /** A saved session this machine can resume. */
+  session: SessionMeta | null
+  /** The data disk can be kept here: OPFS works and no other tab has it. */
+  canKeep: boolean
   /** What the boot menu offers (Splash.configure()). */
-  menu: { cpus: Knob; memoryMiB: Knob; remember: boolean; label: string }
+  menu: { cpus: Knob; memoryMiB: Knob; diskGiB?: Knob; keep: boolean; keepBlocked?: string; remember: boolean; label: string; resume?: string }
 }
 
 /**
  * Load unkernel and work out what this device can give the VM: CPUs (shared
  * memory needs a cross-origin isolated page) and memory (what the device
- * reports, at most half of it; wasm32's 4 GiB). Starts from the choice
- * remembered last time, if any.
+ * reports, at most half of it; wasm32's 4 GiB) and disk (what is saved,
+ * what the browser's storage has left). Starts from the choice remembered
+ * last time, if any.
  */
 export async function prepareVm(): Promise<Prepared> {
   const url = new URL('vendor/unkernel/dist/web.mjs', document.baseURI).href
@@ -104,46 +142,137 @@ export async function prepareVm(): Promise<Prepared> {
       : '4 GiB at most (wasm32 kernel)'
   }
 
+  // The data disk: one tab at a time (a Web Lock, held for the page's life),
+  // in OPFS (not in a private window, for one).
+  const locked = await holdLock(DISK_LOCK)
+  const opfs = unkernel.opfsBlocker() == null && await unkernel.opfsAvailable().catch(() => false)
+  const canKeep = locked && opfs
+  const keepBlocked = !locked ? 'nixontab is open in another tab, which keeps the changes: this one is a throwaway copy'
+    : !opfs ? 'this browser gives no persistent storage here (a private window?): throwaway only'
+    : undefined
+  let diskGiB: Knob | undefined
+  if (canKeep) {
+    const [info, est] = await Promise.all([
+      unkernel.dataDiskInfo({ backend: 'opfs', bytes: true }).catch(() => null),
+      navigator.storage?.estimate?.().catch(() => null)
+    ])
+    const size = info?.exists && info.size ? info.size / GiB : 0
+    const stored = (info?.bytes ?? 0) / GiB
+    const free = est?.quota != null ? (est.quota - (est.usage ?? 0)) / GiB : DISK_MAX_GIB
+    const min = Math.max(1, Math.ceil(size))
+    const max = Math.max(min, Math.min(DISK_MAX_GIB, Math.floor(free + stored)))
+    const gib = (n: number) => n < 1 ? `${Math.round(n * 1024)} MiB` : `${n.toFixed(1)} GiB`
+    diskGiB = {
+      min, max, step: 1, value: 0, default: Math.min(max, Math.max(min, 8)),
+      note: info?.exists
+        ? `${gib(stored)} of changes stored, ${gib(free)} free in this browser · it only grows`
+        : `new disk · ${gib(free)} free in this browser · it only grows`
+    }
+  }
+
   let saved: Partial<Settings> | null = null
   try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') } catch {}
   const pick = (k: Knob, v: number | undefined) =>
     Math.min(k.max, Math.max(k.min, Math.round((v ?? k.default) / k.step) * k.step))
   cpus.value = pick(cpus, saved?.cpus)
   memoryMiB.value = pick(memoryMiB, saved?.memoryMiB)
+  if (diskGiB) diskGiB.value = pick(diskGiB, saved?.diskGiB)
 
   const version = /nixos-system-[^-]+-(\d+\.\d+)/.exec(manifest?.toplevel ?? '')?.[1]
-  return { unkernel, menu: { cpus, memoryMiB, remember: saved != null, label: `NixOS${version ? ` ${version}` : ''} · aarch64` } }
+
+  // A saved session resumes only on the same image and unkernel, with the
+  // data disk it was saved with (here, and not in use by another tab).
+  let session = canKeep ? await savedSession() : null
+  if (session && (session.image !== manifest?.image || session.unkernel !== manifest?.unkernel)) {
+    console.info('the saved session is from another image or unkernel: dropped')
+    await dropSession()
+    session = null
+  }
+  const fmtMem = (m: number) => m >= 1024 ? `${+(m / 1024).toFixed(2)} GiB` : `${m} MiB`
+  return {
+    unkernel,
+    canKeep,
+    cmdline: manifest?.cmdline,
+    image: manifest?.image,
+    unkernelVersion: manifest?.unkernel,
+    session,
+    menu: {
+      cpus, memoryMiB, diskGiB, keepBlocked,
+      keep: canKeep && (saved?.keep ?? true),
+      remember: saved != null,
+      label: `NixOS${version ? ` ${version}` : ''} · aarch64`,
+      resume: session ? `saved ${ago(session.savedAt)} · ${session.cpus} CPUs · ${fmtMem(session.memoryMiB)}` : undefined
+    }
+  }
 }
 
 /** Keep (or forget) the boot menu's choice for the next boots. */
 export function rememberSettings(settings: Settings | null) {
   try {
-    if (settings) localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+    if (settings) {
+      const { reset: _r, resume: _s, ...kept } = settings // one boot only
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(kept))
+    }
     else localStorage.removeItem(SETTINGS_KEY)
   } catch {}
 }
 
-export async function startVm(prepared: Prepared, settings: Settings, hooks: { onStep?: (id: string) => void } = {}): Promise<Vm> {
-  const { unkernel } = prepared
-  // The data disk (the root's changes) is one tab's at a time: hold a lock
-  // for the page's life; without it, run on a throwaway copy in memory.
-  const persistence = await holdLock(DISK_LOCK) ? 'opfs' : 'memory'
-  const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`
+export interface StartHooks {
+  onStep?: (id: string) => void
+  /** The saved session did not resume (why): booting instead. */
+  onResumeFailed?: (why: string) => void
+}
 
-  hooks.onStep?.('linux')
-  const kernel: Kernel = await unkernel.createKernel({
-    worker: true,
-    cpus: settings.cpus,
-    memoryMiB: settings.memoryMiB,
-    // If the browser cannot allocate that much, smaller sizes, as unkernel's own default.
-    memoryFallbackMiB: (unkernel.DEFAULT_MEMORY_FALLBACK_MIB as number[]).filter((m) => m < settings.memoryMiB),
+export async function startVm(prepared: Prepared, settings: Settings, hooks: StartHooks = {}): Promise<Vm> {
+  const { unkernel } = prepared
+  const session = settings.resume ? prepared.session : null
+  if (session) {
+    // The machine as it was saved: its CPUs, memory and disk size.
+    settings = { ...settings, cpus: session.cpus, memoryMiB: session.memoryMiB, diskGiB: session.diskGiB, keep: true, reset: false }
+  } else {
+    await dropSession() // a boot: the saved session would not match the disk any more
+  }
+  const persistence = settings.keep && prepared.canKeep ? 'opfs' : 'memory'
+  if (persistence === 'opfs' && settings.reset) {
+    hooks.onStep?.('emulator')
+    await unkernel.resetDataDisk({ backend: 'opfs' }) // the next open starts again from the template
+  }
+  const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`
+  // The devices: the same for a boot and a resume (a restore needs the ones it was saved with).
+  const devices = {
     distro: new URL('guest/nixos.erofs', document.baseURI).href,
     disks: [persistence === 'opfs'
-      ? { kind: 'data', template: 'bundled', backend: 'opfs' }
-      : { kind: 'data', template: 'bundled', mode: 'snapshot' }],
+      ? { kind: 'data', template: 'bundled', backend: 'opfs', ...(settings.diskGiB ? { size: settings.diskGiB * GiB } : {}) }
+      : { kind: 'data', template: 'bundled', mode: 'snapshot', snapshotLimit: -1 }], // throwaway: from the template
     net: { kind: 'net', backend: { kind: 'wisp', servers: wisp } },
     onDiskError: (i: number, e: unknown) => console.error(`disk ${i}:`, e)
-  })
+  }
+
+  let restored: Kernel | null = null
+  if (session) {
+    try {
+      hooks.onStep?.('session')
+      const restore = unkernel.decodeSnapshot(await loadSession())
+      hooks.onStep?.('restore')
+      restored = await unkernel.createKernel({ worker: true, transferRestore: true, restore, ...devices })
+    } catch (e) {
+      const why = (e as Error)?.message ?? String(e)
+      console.warn('the saved session did not resume:', why)
+      await dropSession()
+      hooks.onResumeFailed?.(why)
+    }
+  }
+  const resumed = restored != null
+  if (!resumed) hooks.onStep?.('linux')
+  const kernel: Kernel = restored ?? await unkernel.createKernel({
+      worker: true,
+      ...(prepared.cmdline ? { cmdline: prepared.cmdline } : {}),
+      cpus: settings.cpus,
+      memoryMiB: settings.memoryMiB,
+      // If the browser cannot allocate that much, smaller sizes, as unkernel's own default.
+      memoryFallbackMiB: (unkernel.DEFAULT_MEMORY_FALLBACK_MIB as number[]).filter((m) => m < settings.memoryMiB),
+      ...devices
+    })
   ;(window as any).kernel = kernel // handy from devtools
 
   // Console output: keep the tail for late subscribers.
@@ -160,11 +289,11 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: { o
   // Flush the data disk when the tab goes away (writes are also flushed as they come).
   addEventListener('pagehide', () => { void kernel.sync({ timeout: 2000 }) })
 
-  const exec: Vm['exec'] = async (command, { cwd = '/root', timeoutMs = 120_000, maxOutput = 30_000 } = {}) => {
+  const exec: Vm['exec'] = async (command, { cwd = HOME, timeoutMs = 120_000, maxOutput = 30_000 } = {}) => {
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), timeoutMs)
     try {
-      const r = await kernel.exec(BASH, ['-c', `exec 2>&1\n${command}`], { ...AS_ROOT, cwd, signal: abort.signal })
+      const r = await kernel.exec(BASH, ['-c', `exec 2>&1\n${command}`], { ...AS_USER, cwd, signal: abort.signal })
       let output = r.stdout
       if (output.length > maxOutput) {
         const half = Math.floor(maxOutput / 2)
@@ -179,17 +308,32 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: { o
     }
   }
 
-  // Up once kwtty answers (systemd starts it with multi-user.target).
+  // Up once kwtty answers (systemd starts it with multi-user.target). A
+  // resumed machine answers at once (its wall clock was stepped by unkernel);
+  // it gets fresh entropy, or it would replay the saved one.
   const booted = (async () => {
     for (;;) {
       try {
         await kernel.exec('/bin/sh', ['-c', 'true'], { ...AS_ROOT, timeout: 60_000 })
-        return
+        break
       } catch (e) {
         console.debug('waiting for kwtty:', e)
       }
     }
+    if (resumed) {
+      hooks.onStep?.('reconnect')
+      await kernel.exec('/bin/sh', ['-c', 'cat > /dev/urandom'], { ...AS_ROOT, input: crypto.getRandomValues(new Uint8Array(512)) })
+        .catch((e) => console.warn('reseeding the guest failed:', e))
+    }
   })()
+
+  // A kept session is saved whenever the tab is hidden, once the machine is up.
+  const saver = persistence === 'opfs'
+    ? autoSave(() => saveSession(kernel, unkernel.encodeSnapshot, {
+        image: prepared.image ?? '', unkernel: prepared.unkernelVersion ?? '',
+        cpus: settings.cpus, memoryMiB: settings.memoryMiB, diskGiB: settings.diskGiB
+      }), booted)
+    : null
 
   return {
     kernel,
@@ -197,7 +341,9 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: { o
     onConsole: (cb) => { subs.add(cb); return () => subs.delete(cb) },
     booted,
     persistence,
-    openPty: ({ cols, rows, cwd = '/root' }) => kernel.spawn(BASH, ['-l'], { ...AS_ROOT, cols, rows, cwd }),
+    resumed,
+    save: () => saver?.save() ?? Promise.resolve(null),
+    openPty: ({ cols, rows, cwd = HOME }) => kernel.spawn(BASH, ['-l'], { ...AS_USER, cols, rows, cwd }),
     exec
   }
 }

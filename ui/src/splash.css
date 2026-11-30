@@ -91,3 +91,24 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); o
 #splash .remember { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; cursor: pointer; }
 #splash .remember input { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { #splash .settings { animation: none; } }
+#splash .settings h2 { margin: 4px 0 -4px; font-size: 11px; font-weight: 600; letter-spacing: .08em;
+                       text-transform: uppercase; color: var(--dim); }
+#splash .settings h2:first-child { margin-top: 0; }
+#splash .mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#splash .mode button { flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; text-align: left; }
+#splash .mode button b { font-weight: 600; color: var(--fg); }
+#splash .mode button span { font-size: 11px; }
+#splash .mode button.on { border-color: #5277c3; background: #5277c333; }
+#splash .mode button:disabled { opacity: .45; cursor: not-allowed; }
+#splash .settings .note { margin: -6px 0 0; font-size: 11px; color: #d29922; }
+#splash .remember.danger input { accent-color: #f85149; }
+#splash .remember.fixed { opacity: .45; cursor: not-allowed; }
+/* boot entries (a saved session to resume, a fresh boot), as a boot loader's */
+#splash .menu .entries { display: grid; gap: 6px; }
+#splash .menu button.entry { width: 100%; justify-content: space-between; text-align: left; border-color: var(--line);
+                             background: none; padding: 10px 12px; border-radius: 8px; }
+#splash .menu button.entry .os { color: var(--dim); }
+#splash .menu button.entry.selected { border-color: #5277c3; background: linear-gradient(90deg, #5277c322, #7ebae40d); }
+#splash .menu button.entry.selected .os { color: var(--fg); }
+#splash .menu .entry:not(.selected)::before { visibility: hidden; }
+#splash .menu .entry:not(.selected) .machine { color: var(--dim); }
