@@ -5,21 +5,32 @@
 
 ## Index
 <!-- index -->
-- L22: TL;DR
-- L31: Technical documentation
-  - L33: Splash.configure(opts, actions)
-  - L45: Behaviour
-  - L61: The splash
-- L68: Dependencies
-- L73: Known problems
-- L77: TODO
-- L81: Tests
-  - L83: Covered (ad-hoc Chromium scripts, not in tests/ yet)
-  - L91: Not covered
+- L23: TL;DR
+- L42: Technical documentation
+  - L44: Splash.configure(opts, actions)
+  - L56: Behaviour
+  - L72: The splash
+- L79: Dependencies
+- L84: Known problems
+- L88: TODO
+- L92: Tests
+  - L94: Covered (ad-hoc Chromium scripts, not in tests/ yet)
+  - L102: Covered (who)
+  - L109: Not covered
 
 <!-- /index -->
 
 ## TL;DR
+
+**First, who is there** (`Splash.who()`): "Continue as <name>" (Enter), another
+account (sign in, or create the account: names this guest), a guest, or the
+machine settings. Meanwhile the known user's machine **starts behind the
+screen** (their saved session, else a boot, as the menu's default entry), so
+continuing is almost instant. Another account, a new guest, or other settings:
+the page reloads into that choice (`nixontab.boot.pending` in sessionStorage:
+no second question, no speculative boot); the machine started behind is
+terminated, not saved. No speculative boot when the key must be given first
+(locked vault) or with `?boot=menu`. `?boot=now` skips it all (tests).
 
 Before the boot, a boot-loader-like menu (Leptos): the entries (**Resume my
 session** / **Fresh boot**, ↑/↓), a 3 s countdown, Enter boots, any other key
@@ -88,7 +99,17 @@ focus. The boot clock starts after the menu.
 - Key: held by me, passkey (virtual authenticator with PRF), pasted key,
   wrong key, back to the server; the countdown waits for a locked key.
 
+### Covered (who)
+
+- Chromium (scratchpad who.mjs): a new visitor (form open, the machine booting
+  behind, guest → Bureau in 1.4 s); a known user ("Continue as", Enter after
+  the resume behind → Bureau in 1.4 s); unchanged settings: no reload; sign
+  in as another account → straight into their machine; wrong password shown.
+
 ### Not covered
+
+- The who screen with a locked key (user-held, not kept); changed settings
+  after a speculative boot (the reload path).
 
 - The interface choice (user / code) through the menu (`?ui=` is used by tests).
 - Keyboard-only navigation of the settings.

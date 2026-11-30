@@ -5,14 +5,15 @@
 
 ## Index
 <!-- index -->
-- L19: TL;DR
-- L27: Technical documentation
-- L44: Dependencies
-- L49: Known problems
-- L57: TODO
-- L62: Tests
-  - L64: Covered
-  - L71: Not covered
+- L20: TL;DR
+- L28: Technical documentation
+- L52: Dependencies
+- L57: Known problems
+- L65: TODO
+- L72: Tests
+  - L74: Covered
+  - L81: Covered (admin)
+  - L85: Not covered
 
 <!-- /index -->
 
@@ -34,6 +35,13 @@ data disk and saved session.
   is taken atomically (`<state>/by-name/<username>`, create_new).
 - `POST /api/account/login`: verifies argon2id, adds a token, returns it. One
   error message for both unknown user and wrong password; a 300 ms delay.
+- Admins (`--admin <username>`, `NIXONTAB_ADMINS`): `GET /api/admin/users`
+  (no secrets), `POST /api/admin/impersonate {id}` → a **1 h token** to act as
+  the user, logged in both access logs ("impersonated by admin X"). The page
+  keeps the admin's token aside (`nixontab.admin.token`), loads the user's
+  machine, shows a banner with "Return to my account". Secrets held by the
+  user (mode "user") stay unreadable. `/api/session` returns `admin` and
+  `impersonatedBy`; an impersonation token cannot use the admin API.
 - `POST /api/account/logout`: removes this browser's token (the first
   browser's anonymous token stays valid).
 - Page: `Vault.register/login/logout`; sign-in and sign-out save the running
@@ -56,6 +64,8 @@ data disk and saved session.
 
 ## TODO
 
+- Impersonation: warn the user (a notice at their next visit), or ask their
+  consent first (an access request from admin X) — decided as a later TODO.
 - SSO (OIDC), passkey sign-in, password change, sessions list/revoke.
 - Rate limiting per IP and per username.
 
@@ -68,7 +78,12 @@ data disk and saved session.
   gives a working token, sign-out revokes it and keeps the first one.
 - `users_and_tokens`: bad tokens refused (including path tricks).
 
+### Covered (admin)
+
+- `cargo test` `admins_impersonate_with_a_temporary_logged_token`.
+
 ### Not covered
 
+- The admin page and the banner in the browser.
 - The page's sign-in flow (reload onto the other user's disk) end to end.
 - Concurrency (two registrations of the same name at once: create_new).

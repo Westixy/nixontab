@@ -39,6 +39,7 @@ self.onmessage = async ({ data }) => {
     switch (data.type) {
       case "init":
         agent.init(viaRelay(data.config));
+        self.nixontab.emit("ready", true);
         return reply({ result: true });
       case "status":
         return reply({ result: { ready: agent.ready(), busy } });

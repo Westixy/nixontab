@@ -48,6 +48,10 @@ struct Args {
     #[arg(long, env = "NIXONTAB_WISP_ALLOW_PRIVATE")]
     wisp_allow_private: bool,
 
+    /// Accounts (usernames) that are admins: they can list users and act as them.
+    #[arg(long = "admin", env = "NIXONTAB_ADMINS", value_delimiter = ',')]
+    admins: Vec<String>,
+
     /// An OAuth App's client id (device flow enabled): "Connect GitHub".
     #[arg(long, env = "NIXONTAB_GITHUB_CLIENT_ID")]
     github_client_id: Option<String>,
@@ -65,6 +69,7 @@ pub struct AppState {
     pub grants: Arc<llm::Grants>,
     pub github: Arc<github::Flows>,
     pub github_client_id: Option<String>,
+    pub admins: Arc<Vec<String>>,
     pub http: reqwest::Client,
 }
 
@@ -81,6 +86,7 @@ async fn main() {
         grants: Arc::default(),
         github: Arc::default(),
         github_client_id: args.github_client_id.clone(),
+        admins: Arc::new(args.admins.clone()),
         http: reqwest::Client::builder().build().expect("http client"),
         store: Arc::new(secrets::Store::open(&args.state).unwrap_or_else(|e| panic!("state {}: {e}", args.state.display()))),
     };

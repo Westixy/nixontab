@@ -226,3 +226,24 @@
   .desk .page { padding: 24px 20px 48px; }
 }
 @media (prefers-reduced-motion: reduce) { .desk *, .desk { transition: none !important; animation: none !important; } }
+
+/* the assistant's page */
+.desk .cards.personalities { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.desk .card.personality { cursor: pointer; gap: 4px; padding: 16px; }
+.desk .card.personality b { font-size: 15px; }
+.desk .card.personality small { color: var(--dim); }
+.desk .card.personality.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
+.desk .cards.three-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.desk .dlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.desk .dlist li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); }
+.desk .dlist li span { flex: 1; font-size: 13px; }
+@media (max-width: 1100px) { .desk .cards.three-cols { grid-template-columns: 1fr; } }
+
+/* admin */
+.desk .impersonation { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 8px 16px; background: var(--warn-soft); color: var(--warn); font-weight: 600; border-bottom: 1px solid var(--warn); }
+.desk table.users { width: 100%; border-collapse: collapse; }
+.desk table.users th { text-align: left; font-size: 12px; color: var(--dim); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.desk table.users td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.desk table.users td b { display: block; }
+.desk table.users small.mono { font: 11px ui-monospace, Menlo, monospace; color: var(--dim); }

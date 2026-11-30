@@ -18,6 +18,9 @@
 //! - `POST   /api/account/login`      sign in from this browser: a new token
 //! - `POST   /api/account/logout`     forget this browser's token
 //! - `GET|PUT /api/modules`           the user's module configuration (no secrets)
+//! - `GET|PUT /api/profile`           personality and user-scope directives
+//! - `GET    /api/admin/users`        (admins) every user, no secrets
+//! - `POST   /api/admin/impersonate`  (admins) `{ id }`: a 1 h token to act as them (logged)
 //! - `POST   /api/github/{device,poll}` "Connect GitHub" (github.rs)
 
 use axum::body::Bytes;
@@ -49,6 +52,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/account/login", post(login))
         .route("/api/account/logout", post(logout))
         .route("/api/modules", get(get_modules).put(put_modules))
+        .route("/api/profile", get(get_profile).put(put_profile))
+        .route("/api/admin/users", get(admin_users))
+        .route("/api/admin/impersonate", post(admin_impersonate))
         .route("/api/github/device", post(crate::github::device))
         .route("/api/github/poll", post(crate::github::poll))
 }
@@ -91,6 +97,36 @@ fn user_json(user: &User, token: Option<&str>) -> Json<serde_json::Value> {
     Json(json!({ "id": user.id, "recipient": user.recipient, "mode": user.mode, "username": user.username, "token": token }))
 }
 
+/// The token's user, if they are an admin (not while acting as someone).
+fn admin(state: &AppState, headers: &HeaderMap) -> Result<User, Response> {
+    let (user, by) = bearer(headers)
+        .and_then(|t| state.store.auth_as(t))
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no or bad token" }))).into_response())?;
+    let is_admin = by.is_none() && user.username.as_ref().is_some_and(|n| state.admins.contains(n));
+    if is_admin { Ok(user) } else { Err((StatusCode::FORBIDDEN, Json(json!({ "error": "admins only" }))).into_response()) }
+}
+
+async fn admin_users(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(r) = admin(&state, &headers) { return r }
+    match state.store.users() {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ImpersonateRequest {
+    id: String,
+}
+
+async fn admin_impersonate(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<ImpersonateRequest>) -> Response {
+    let me = match admin(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.impersonate(&me, &req.id) {
+        Ok((user, token)) => user_json(&user, Some(&token)).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
 #[derive(Deserialize)]
 struct Credentials {
     username: String,
@@ -130,6 +166,22 @@ async fn get_modules(State(state): State<AppState>, headers: HeaderMap) -> Respo
     }
 }
 
+async fn get_profile(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.profile(&user) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn put_profile(State(state): State<AppState>, headers: HeaderMap, Json(v): Json<serde_json::Value>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.set_profile(&user, &v) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
 async fn put_modules(State(state): State<AppState>, headers: HeaderMap, Json(v): Json<serde_json::Value>) -> Response {
     let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
     match state.store.set_modules(&user, &v) {
@@ -139,8 +191,11 @@ async fn put_modules(State(state): State<AppState>, headers: HeaderMap, Json(v):
 }
 
 async fn session(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(user) = bearer(&headers).and_then(|t| state.store.auth(t)) {
-        return user_json(&user, None).into_response();
+    if let Some((user, by)) = bearer(&headers).and_then(|t| state.store.auth_as(t)) {
+        let mut v = user_json(&user, None).0;
+        v["admin"] = json!(by.is_none() && user.username.as_ref().is_some_and(|n| state.admins.contains(n)));
+        v["impersonatedBy"] = json!(by);
+        return Json(v).into_response();
     }
     match state.store.create_user() {
         Ok((user, token)) => (StatusCode::CREATED, user_json(&user, Some(&token))).into_response(),

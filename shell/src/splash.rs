@@ -3,9 +3,13 @@
 //! Steps advance from JS (`step()`) and from markers in the
 //! console log (unkernel boots the NixOS image straight into systemd).
 //!
+//! First, who is there (`who()`): continue as the user this browser knows,
+//! sign in, create an account, or a guest; the page prepares (and boots) the
+//! machine behind it meanwhile.
+//!
 //! Before the boot, a boot menu (`configure()`), like a boot loader's: a
 //! short countdown, then the machine starts as configured; any key (or
-//! "Configure") stops it and shows the machine's knobs (CPUs, memory), its
+//! {tr("Configure")}) stops it and shows the machine's knobs (CPUs, memory), its
 //! disk (size, keep the changes or not, start over from the image) and who
 //! holds the user's age key (the server, or the user: then it is unlocked
 //! here, from text, a file or a passkey of this device).
@@ -22,6 +26,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use crate::ansi::Cleaner;
+use crate::i18n::{tr, trf};
 use crate::{local_storage, now_ms};
 
 struct Step {
@@ -73,6 +78,8 @@ struct Model {
     last_change: RwSignal<f64>,
     /// The boot menu while it is shown.
     menu: RwSignal<Option<Menu>>,
+    /// The "who is there" screen while it is shown.
+    who: RwSignal<Option<Who>>,
     /// Ends the boot menu (boot with its settings); set by `configure()`.
     on_boot: StoredValue<Option<Rc<dyn Fn()>>, LocalStorage>,
     /// What the Key section asks the page to do (an object of async functions).
@@ -218,11 +225,11 @@ fn fmt_memory(mib: f64) -> String {
 }
 
 fn fmt_disk(gib: f64) -> String {
-    format!("{gib:.0} GiB")
+    trf("{0} GiB", &[&format!("{gib:.0}")])
 }
 
 fn fmt_cpus(n: f64) -> String {
-    if n == 1.0 { "1 CPU".into() } else { format!("{n:.0} CPUs") }
+    if n == 1.0 { tr("1 CPU").into() } else { trf("{0} CPUs", &[&format!("{n:.0}")]) }
 }
 
 impl Model {
@@ -246,7 +253,7 @@ impl Model {
         });
         self.current.set(i);
         self.last_change.set(now_ms());
-        self.now_text.set(format!("{}…", steps[i as usize].label));
+        self.now_text.set(format!("{}…", tr(steps[i as usize].label)));
     }
 
     fn set_clear(&self, on: bool) {
@@ -273,7 +280,7 @@ impl Splash {
             current: RwSignal::new(-1),
             steps: RwSignal::new(STEPS),
             times: RwSignal::new(vec![None; STEPS.len()]),
-            now_text: RwSignal::new("Starting…".into()),
+            now_text: RwSignal::new(tr("Starting…").into()),
             elapsed: RwSignal::new(0.0),
             clear: RwSignal::new(local_storage().and_then(|s| s.get_item(PREF_KEY).ok().flatten()).as_deref() == Some("1")),
             stalled: RwSignal::new(false),
@@ -282,6 +289,7 @@ impl Splash {
             log: RwSignal::new(String::new()),
             last_change: RwSignal::new(now_ms()),
             menu: RwSignal::new(None),
+            who: RwSignal::new(None),
             on_boot: StoredValue::new_local(None),
             actions: StoredValue::new_local(None),
         };
@@ -289,7 +297,7 @@ impl Splash {
         let ticker = set_interval_with_handle(
             move || {
                 model.elapsed.set(model.secs());
-                if !model.finished.get_untracked() && model.menu.with_untracked(Option::is_none) && now_ms() - model.last_change.get_untracked() > STALL_MS {
+                if !model.finished.get_untracked() && model.menu.with_untracked(Option::is_none) && model.who.with_untracked(Option::is_none) && now_ms() - model.last_change.get_untracked() > STALL_MS {
                     model.stalled.set(true);
                     model.set_clear(true);
                 }
@@ -347,7 +355,7 @@ impl Splash {
             let (menu, cleanup) = (menu.clone(), cleanup.clone());
             Rc::new(move || {
                 if menu.resuming() && !menu.can_resume() {
-                    menu.key_msg.set("Unlock your key to resume, or choose a fresh boot.".into());
+                    menu.key_msg.set(tr("Unlock your key to resume, or choose a fresh boot.").into());
                     return;
                 }
                 let Some(resolve) = resolver.borrow_mut().take() else { return };
@@ -427,6 +435,58 @@ impl Splash {
         self.model.step(id);
     }
 
+    /// Who is there (see `WhoOptions`). Resolves to `"continue"` or
+    /// `"settings"` (open the boot menu); `actions` has `login(u, p)`,
+    /// `register(u, p)` and `guest()` (the page reloads after a sign-in or
+    /// a new guest; register keeps this user, so it resolves "continue").
+    pub fn who(&self, opts: JsValue, actions: JsValue) -> Result<js_sys::Promise, JsValue> {
+        let opts: WhoOptions = serde_wasm_bindgen::from_value(opts)?;
+        let model = self.model;
+        let resolver: Rc<RefCell<Option<js_sys::Function>>> = Rc::default();
+        let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+            *resolver.borrow_mut() = Some(resolve);
+        });
+        let keys: Rc<RefCell<Option<WindowListenerHandle>>> = Rc::default();
+        let done: Rc<dyn Fn(&str)> = {
+            let keys = keys.clone();
+            Rc::new(move |next: &str| {
+                let Some(resolve) = resolver.borrow_mut().take() else { return };
+                if let Some(k) = keys.borrow_mut().take() {
+                    k.remove();
+                }
+                model.who.set(None);
+                let _ = resolve.call1(&JsValue::NULL, &JsValue::from_str(next));
+            })
+        };
+        let who = Who {
+            form: RwSignal::new(opts.username.is_none()),
+            username: RwSignal::new(String::new()),
+            password: RwSignal::new(String::new()),
+            msg: RwSignal::new(String::new()),
+            busy: RwSignal::new(false),
+            actions: StoredValue::new_local(actions),
+            done: StoredValue::new_local(done.clone()),
+            opts,
+        };
+        // Enter continues as the known user (when the form is not open).
+        *keys.borrow_mut() = Some({
+            let who = who.clone();
+            window_event_listener(ev::keydown, move |e| {
+                if e.key() == "Enter" && !who.form.get_untracked() && !who.busy.get_untracked() {
+                    e.prevent_default();
+                    done("continue");
+                }
+            })
+        });
+        model.who.set(Some(who));
+        Ok(promise)
+    }
+
+    /// The machine (prepared behind the "who" screen) is up.
+    pub fn ready_behind(&self) {
+        self.model.now_text.set(tr("Your machine is ready").into());
+    }
+
     /// Show a resume's steps instead of a boot's (before the first step).
     pub fn resuming(&self) {
         let steps = RESUME_STEPS;
@@ -485,7 +545,7 @@ impl Splash {
         let t = model.secs();
         model.times.update(|times| times.iter_mut().for_each(|x| { x.get_or_insert(t); }));
         model.current.set(model.steps.get_untracked().len() as i32);
-        model.now_text.set(format!("Ready in {t:.1}s"));
+        model.now_text.set(trf("Ready in {0}s", &[&format!("{t:.1}")]));
         let handle = self.handle.clone();
         set_timeout(move || model.leaving.set(true), Duration::from_millis(600));
         set_timeout(move || { handle.borrow_mut().take(); }, Duration::from_millis(1400));
@@ -495,6 +555,122 @@ impl Splash {
         self.model.stalled.set(true);
         self.model.now_text.set(message.to_owned());
         self.model.set_clear(true);
+    }
+}
+
+/// What the page knows of the user when the splash asks who is there.
+#[derive(Clone, Deserialize)]
+struct WhoOptions {
+    /// The named user this browser is signed in as (None: a guest).
+    #[serde(default)]
+    username: Option<String>,
+}
+
+#[derive(Clone)]
+struct Who {
+    opts: WhoOptions,
+    /// The sign-in form is open.
+    form: RwSignal<bool>,
+    username: RwSignal<String>,
+    password: RwSignal<String>,
+    msg: RwSignal<String>,
+    busy: RwSignal<bool>,
+    actions: StoredValue<JsValue, LocalStorage>,
+    done: StoredValue<Rc<dyn Fn(&str)>, LocalStorage>,
+}
+
+impl Who {
+    fn finish(&self, next: &str) {
+        self.done.with_value(|f| f(next));
+    }
+
+    /// Run one of the page's actions; "continue" once it resolves (if `then`).
+    fn act(&self, name: &'static str, args: Vec<String>, then: bool) {
+        let who = self.clone();
+        who.busy.set(true);
+        who.msg.set(String::new());
+        leptos::task::spawn_local(async move {
+            let result = async {
+                let actions = who.actions.with_value(|a| a.clone());
+                let f: js_sys::Function = js_sys::Reflect::get(&actions, &name.into()).map_err(err_text)?.dyn_into().map_err(|_| format!("no action {name}"))?;
+                let a: Vec<JsValue> = args.iter().map(|s| JsValue::from_str(s)).collect();
+                let r = match a.as_slice() {
+                    [] => f.call0(&actions),
+                    [x] => f.call1(&actions, x),
+                    [x, y, ..] => f.call2(&actions, x, y),
+                }
+                .map_err(err_text)?;
+                if let Ok(p) = r.dyn_into::<js_sys::Promise>() {
+                    wasm_bindgen_futures::JsFuture::from(p).await.map_err(err_text)?;
+                }
+                Ok::<(), String>(())
+            }
+            .await;
+            who.busy.set(false);
+            match result {
+                Ok(()) if then => who.finish("continue"),
+                Ok(()) => {}
+                Err(e) => who.msg.set(e),
+            }
+        });
+    }
+}
+
+fn view_who(m: Model, who: Who) -> impl IntoView {
+    let known = who.opts.username.clone();
+    let form = who.form;
+    let (user, pass, msg, busy) = (who.username, who.password, who.msg, who.busy);
+    let cont = { let who = who.clone(); move |_| who.finish("continue") };
+    let settings = { let who = who.clone(); move |_| who.finish("settings") };
+    let sign_in = { let who = who.clone(); move || who.act("login", vec![user.get_untracked(), pass.get_untracked()], false) };
+    let register = { let who = who.clone(); move |_| who.act("register", vec![user.get_untracked(), pass.get_untracked()], true) };
+    let guest = {
+        let who = who.clone();
+        let named = known.is_some();
+        // A guest already: go on; a named user: a new guest (sign out, reload).
+        move |_| if named { who.act("guest", vec![], false) } else { who.finish("continue") }
+    };
+    let known_card = known.clone().map(|name| {
+        let cont = cont.clone();
+        view! {
+            <button type="button" class="entry selected who-me" on:click=cont>
+                <span class="os">{trf("Continue as {0}", &[&name])}</span>
+                <kbd>"Enter"</kbd>
+            </button>
+        }
+    });
+    view! {
+        <div class="menu who">
+            <h2>{match &known { Some(_) => tr("Welcome back"), None => tr("Who are you?") }}</h2>
+            <div class="entries">{known_card}</div>
+            <Show when=move || form.get() fallback=move || view! {
+                <div class="actions">
+                    <button type="button" on:click=move |_| form.set(true)>{tr("Another account")}</button>
+                    <span class="left"></span>
+                </div>
+            }>
+                <form class="who-form" on:submit={
+                    let sign_in = sign_in.clone();
+                    move |e: ev::SubmitEvent| { e.prevent_default(); sign_in() }
+                }>
+                    <input type="text" autocomplete="username" placeholder=tr("Username") prop:value=move || user.get()
+                        on:input=move |e| user.set(event_target_value(&e)) />
+                    <input type="password" autocomplete="current-password" placeholder=tr("Password") prop:value=move || pass.get()
+                        on:input=move |e| pass.set(event_target_value(&e)) />
+                    <div class="actions">
+                        <button type="submit" class="primary" disabled=move || busy.get()>{tr("Sign in")}</button>
+                        <button type="button" disabled=move || busy.get() on:click=register.clone()>{tr("Create the account")}</button>
+                    </div>
+                </form>
+            </Show>
+            <Show when=move || !msg.get().is_empty()><p class="key-msg">{move || msg.get()}</p></Show>
+            <div class="actions">
+                <button type="button" on:click=guest>{tr("Continue as a guest")}</button>
+                <span class="left"></span>
+                <button type="button" on:click=settings>{tr("Machine settings")}</button>
+            </div>
+            <p class="behind"><span class="spinner-dot"></span>{move || m.now_text.get()}</p>
+        </div>
     }
 }
 
@@ -523,10 +699,10 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
         view! {
             <button type="button" class="entry" class:selected=move || entry.get() == 0 on:click=choose(0)
                 class:locked=move || key.with(|k| k.locked || !k.resumable)>
-                <span class="os">"Resume my session"</span>
+                <span class="os">{tr("Resume my session")}</span>
                 <b class="machine">{move || key.with(|k| {
-                    if !k.resumable { "saved with another key: cannot resume".to_string() }
-                    else if k.locked { format!("{detail} · locked: your key") }
+                    if !k.resumable { tr("saved with another key: cannot resume").to_string() }
+                    else if k.locked { trf("{0} · locked: your key", &[&detail]) }
                     else { detail.clone() }
                 })}</b>
             </button>
@@ -548,9 +724,9 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
         let menu = menu.clone();
         move || {
             let disk = match (menu.keep.get(), menu.disk_gib) {
-                (true, Some(d)) if menu.reset.get() => format!("{} disk, erased", fmt_disk(d.get())),
-                (true, Some(d)) => format!("{} disk", fmt_disk(d.get())),
-                _ => "throwaway disk".into(),
+                (true, Some(d)) if menu.reset.get() => trf("{0} disk, erased", &[&fmt_disk(d.get())]),
+                (true, Some(d)) => trf("{0} disk", &[&fmt_disk(d.get())]),
+                _ => tr("throwaway disk").into(),
             };
             format!("{} · {} · {disk}", fmt_cpus(menu.cpus.get()), fmt_memory(menu.memory_mib.get()))
         }
@@ -562,7 +738,7 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
     };
     let left = {
         let menu = menu.clone();
-        move || format!("{} in {:.0}s", if menu.opts.resume.is_some() && menu.entry.get() == 0 { "Resuming" } else { "Booting" }, menu.left.get().ceil())
+        move || trf(if menu.opts.resume.is_some() && menu.entry.get() == 0 { "Resuming in {0}s" } else { "Booting in {0}s" }, &[&format!("{:.0}", menu.left.get().ceil())])
     };
     let knob = move |name: &'static str, k: Knob, value: RwSignal<f64>, fmt: fn(f64) -> String, off: Signal<bool>| {
         let fixed = move || k.min >= k.max || off.get();
@@ -583,19 +759,19 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
         move || {
             view! {
                 <div class="settings">
-                    <h2>"Interface"</h2>
+                    <h2>{tr("Interface")}</h2>
                     {view_interface(menu.ui)}
-                    <h2>"Machine"</h2>
+                    <h2>{tr("Machine")}</h2>
                     {knob("CPUs", menu.opts.cpus.clone(), menu.cpus, fmt_cpus, Signal::from(false))}
                     {knob("Memory", menu.opts.memory_mib.clone(), menu.memory_mib, fmt_memory, Signal::from(false))}
-                    <h2>"Disk"</h2>
+                    <h2>{tr("Disk")}</h2>
                     {view_disk(menu.clone(), knob)}
-                    <h2>"Key"</h2>
+                    <h2>{tr("Key")}</h2>
                     {view_key(m, menu.clone())}
                     <label class="remember">
                         <input type="checkbox" prop:checked=move || menu.remember.get()
                             on:change=move |e| menu.remember.set(event_target_checked(&e))/>
-                        " Remember for the next boots"
+                        {tr(" Remember for the next boots")}
                     </label>
                 </div>
             }
@@ -604,10 +780,10 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
     let editing = menu.editing;
     view! {
         <div class="menu" class:editing=move || editing.get()>
-            <div class="entries" role="listbox" aria-label="Boot entries">
+            <div class="entries" role="listbox" aria-label=tr("Boot entries")>
                 {resume_entry}
                 <button type="button" class="entry" class:selected=move || entry.get() == boot_index on:click=choose(boot_index)>
-                    <span class="os">{if has_resume { format!("Fresh boot · {}", menu.opts.label) } else { menu.opts.label.clone() }}</span>
+                    <span class="os">{if has_resume { trf("Fresh boot · {0}", &[&menu.opts.label]) } else { menu.opts.label.clone() }}</span>
                     <b class="machine">{summary}</b>
                 </button>
             </div>
@@ -619,22 +795,22 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
             </Show>
             <div class="actions">
                 <Show when=move || !editing.get() fallback=move || view! {
-                    <span class="hint-keys">"Enter to boot"</span>
+                    <span class="hint-keys">{tr("Enter to boot")}</span>
                 }>
                     <span class="left">{
                         let left = left.clone();
                         let paused = menu.paused;
-                        move || if paused.get() { if has_resume { "↑↓ to choose".to_string() } else { String::new() } } else { left() }
+                        move || if paused.get() { if has_resume { tr("↑↓ to choose").to_string() } else { String::new() } } else { left() }
                     }</span>
                 </Show>
                 <Show when=move || !editing.get()>
-                    <button type="button" class="ghost" on:click=configure.clone()>"Configure"<kbd>"any key"</kbd></button>
+                    <button type="button" class="ghost" on:click=configure.clone()>{tr("Configure")}<kbd>{tr("any key")}</kbd></button>
                 </Show>
                 <Show when=move || editing.get()>
-                    <button type="button" class="ghost" on:click=defaults.clone()>"Defaults"</button>
+                    <button type="button" class="ghost" on:click=defaults.clone()>{tr("Defaults")}</button>
                 </Show>
                 <button type="button" class="primary" on:click=boot>
-                    {move || if has_resume && entry.get() == 0 { "Resume" } else { "Boot" }}<kbd>"⏎"</kbd>
+                    {move || if has_resume && entry.get() == 0 { tr("Resume") } else { tr("Boot") }}<kbd>"⏎"</kbd>
                 </button>
             </div>
         </div>
@@ -644,14 +820,14 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
 /// The interface after the boot: the Bureau (user) or the workbench (code).
 fn view_interface(ui: RwSignal<String>) -> impl IntoView {
     view! {
-        <div class="mode" role="radiogroup" aria-label="Interface">
+        <div class="mode" role="radiogroup" aria-label=tr("Interface")>
             <button type="button" role="radio" class:on=move || ui.get() == "user"
                 aria-checked=move || (ui.get() == "user").to_string() on:click=move |_| ui.set("user".into())>
-                <b>"User"</b><span>"your spaces, modules and assistant"</span>
+                <b>{tr("User")}</b><span>{tr("your spaces, modules and assistant")}</span>
             </button>
             <button type="button" role="radio" class:on=move || ui.get() == "code"
                 aria-checked=move || (ui.get() == "code").to_string() on:click=move |_| ui.set("code".into())>
-                <b>"Code"</b><span>"terminals, files, editor (VS Code)"</span>
+                <b>{tr("Code")}</b><span>{tr("terminals, files, editor (VS Code)")}</span>
             </button>
         </div>
     }
@@ -728,13 +904,13 @@ fn view_unlock(m: Model, menu: Menu) -> impl IntoView {
     view! {
         <Show when=move || key.with(|k| k.locked)>
             <div class="unlock">
-                <span class="what">"Your key"</span>
+                <span class="what">{tr("Your key")}</span>
                 <input type="password" autocomplete="off" spellcheck="false" placeholder="AGE-SECRET-KEY-1…"
                     prop:value=move || text.get() on:input=move |e| text.set(event_target_value(&e)) on:keydown=on_key.clone()/>
-                <button type="button" class="primary" disabled=move || busy.get() on:click={ let unlock = unlock.clone(); move |_| unlock() }>"Unlock"</button>
-                <button type="button" class="ghost" disabled=move || busy.get() on:click=file.clone()>"File…"</button>
+                <button type="button" class="primary" disabled=move || busy.get() on:click={ let unlock = unlock.clone(); move |_| unlock() }>{tr("Unlock")}</button>
+                <button type="button" class="ghost" disabled=move || busy.get() on:click=file.clone()>{tr("File…")}</button>
                 <button type="button" class="ghost" hidden=move || key.with(|k| !k.kept)
-                    disabled=move || busy.get() on:click=passkey.clone()>"Passkey"</button>
+                    disabled=move || busy.get() on:click=passkey.clone()>{tr("Passkey")}</button>
             </div>
         </Show>
         <Show when=move || !msg.get().is_empty()>
@@ -761,26 +937,26 @@ fn view_key(m: Model, menu: Menu) -> impl IntoView {
         move |e| key_action(m, menu.clone(), "keep", JsValue::from_bool(event_target_checked(&e)))
     };
     view! {
-        <div class="mode" role="radiogroup" aria-label="Who holds my key">
+        <div class="mode" role="radiogroup" aria-label=tr("Who holds my key")>
             <button type="button" role="radio" class:on=move || key.with(|k| k.mode == "server")
                 aria-checked=move || key.with(|k| k.mode == "server").to_string()
                 disabled=move || busy.get() || key.with(|k| k.mode == "user" && k.locked) on:click=to_server>
-                <b>"Held by the server"</b><span>"encrypted with its key; sessions on the server can use my secrets"</span>
+                <b>{tr("Held by the server")}</b><span>{tr("encrypted with its key; sessions on the server can use my secrets")}</span>
             </button>
             <button type="button" role="radio" class:on=move || key.with(|k| k.mode == "user")
                 aria-checked=move || key.with(|k| k.mode == "user").to_string()
                 disabled=move || busy.get() on:click=to_user>
-                <b>"Held by me"</b><span>"only I can read my secrets; I give it on a new device"</span>
+                <b>{tr("Held by me")}</b><span>{tr("only I can read my secrets; I give it on a new device")}</span>
             </button>
         </div>
         <Show when=move || shown.get().is_some()>
             <div class="keybox">
-                <p>"Your new key. Save it now: it is not shown again, and nobody can recover it."</p>
+                <p>{tr("Your new key. Save it now: it is not shown again, and nobody can recover it.")}</p>
                 <textarea readonly rows="2" spellcheck="false">{move || shown.get().unwrap_or_default()}</textarea>
                 <div class="row">
                     <a class="button" download="nixontab-age-key.txt"
-                        href=move || format!("data:text/plain;charset=utf-8,{}%0A", shown.get().unwrap_or_default())>"Download"</a>
-                    <button type="button" class="ghost" on:click=move |_| shown.set(None)>"I saved it"</button>
+                        href=move || format!("data:text/plain;charset=utf-8,{}%0A", shown.get().unwrap_or_default())>{tr("Download")}</a>
+                    <button type="button" class="ghost" on:click=move |_| shown.set(None)>{tr("I saved it")}</button>
                 </div>
             </div>
         </Show>
@@ -788,7 +964,7 @@ fn view_key(m: Model, menu: Menu) -> impl IntoView {
             <label class="remember" class:fixed=move || key.with(|k| !k.passkeys || k.locked)>
                 <input type="checkbox" prop:checked=move || key.with(|k| k.kept)
                     disabled=move || busy.get() || key.with(|k| !k.passkeys || k.locked) on:change=keep.clone()/>
-                " Keep my key on this device (passkey)"
+                {tr(" Keep my key on this device (passkey)")}
             </label>
         </Show>
     }
@@ -805,14 +981,14 @@ fn view_disk(menu: Menu, knob: impl Fn(&'static str, Knob, RwSignal<f64>, fn(f64
         _ => None,
     };
     view! {
-        <div class="mode" role="radiogroup" aria-label="Changes to the system">
+        <div class="mode" role="radiogroup" aria-label=tr("Changes to the system")>
             <button type="button" role="radio" aria-checked=move || keep.get().to_string() class:on=move || keep.get()
                 disabled=!can_keep on:click=move |_| keep.set(true)>
-                <b>"Keep my changes"</b><span>"saved in this browser (OPFS)"</span>
+                <b>{tr("Keep my changes")}</b><span>{tr("saved in this browser (OPFS)")}</span>
             </button>
             <button type="button" role="radio" aria-checked=move || (!keep.get()).to_string() class:on=move || !keep.get()
                 on:click=move |_| { keep.set(false); reset.set(false) }>
-                <b>"Throwaway"</b><span>"in memory, gone at reload"</span>
+                <b>{tr("Throwaway")}</b><span>{tr("in memory, gone at reload")}</span>
             </button>
         </div>
         {blocked.map(|why| view! { <p class="note">{why}</p> })}
@@ -820,7 +996,7 @@ fn view_disk(menu: Menu, knob: impl Fn(&'static str, Knob, RwSignal<f64>, fn(f64
         <label class="remember danger" class:fixed=move || !keep.get()>
             <input type="checkbox" disabled=move || !keep.get() prop:checked=move || reset.get()
                 on:change=move |e| reset.set(event_target_checked(&e))/>
-            " Erase my changes at this boot (start over from the image)"
+            {tr(" Erase my changes at this boot (start over from the image)")}
         </label>
     }
 }
@@ -859,7 +1035,7 @@ fn view_splash(m: Model) -> impl IntoView {
                 view! {
                     <li class=class>
                         <span class="dot"></span>
-                        <span class="label">{s.label}</span>
+                        <span class="label">{tr(s.label)}</span>
                         <span class="t">{time}</span>
                     </li>
                 }
@@ -871,25 +1047,26 @@ fn view_splash(m: Model) -> impl IntoView {
             class:clear=move || m.clear.get()
             class:stalled=move || m.stalled.get()
             class:leaving=move || m.leaving.get()>
-            <pre class="log" aria-label="Boot log" node_ref=log_ref>{move || m.log.get()}</pre>
+            <pre class="log" aria-label=tr("Boot log") node_ref=log_ref>{move || m.log.get()}</pre>
             <div class="veil"></div>
             <div class="card">
                 <div class="brand">
                     <span class="logo" inner_html=SNOWFLAKE></span>
-                    <h1>"nixontab"<small>"NixOS, in a tab"</small></h1>
+                    <h1>"nixontab"<small>{tr("NixOS, in a tab")}</small></h1>
                 </div>
-                {move || match m.menu.get() {
-                    Some(menu) => view_menu(m, menu).into_any(),
-                    None => view! {
+                {move || match (m.who.get(), m.menu.get()) {
+                    (Some(who), _) => view_who(m, who).into_any(),
+                    (None, Some(menu)) => view_menu(m, menu).into_any(),
+                    (None, None) => view! {
                         <div class="bar"><i style=pct></i></div>
                         <div class="row">
                             <span class="now">{move || m.now_text.get()}</span>
                             <span class="time">{move || format!("{:.0}s", m.elapsed.get())}</span>
                         </div>
                         <ol class="steps">{steps}</ol>
-                        <p class="hint">"This is taking longer than expected. The boot log may tell why."</p>
+                        <p class="hint">{tr("This is taking longer than expected. The boot log may tell why.")}</p>
                         <button class="toggle" type="button" aria-pressed=move || m.clear.get().to_string() on:click=toggle>
-                            {move || if m.clear.get() { "Blur the log" } else { "Show the log" }}
+                            {move || if m.clear.get() { tr("Blur the log") } else { tr("Show the log") }}
                         </button>
                     }.into_any(),
                 }}

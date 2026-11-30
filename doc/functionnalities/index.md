@@ -9,8 +9,14 @@ These pages are kept up to date with the code: a change to a functionality
 updates its page in the same commit. After editing a page, regenerate the
 line indexes: `node tools/doc-index.mjs` (`--check` fails on a stale one).
 
+**Modules** (each a functionality of its own, with a type, parameters and a
+scope) have their pages in [doc/ai-modules/](../ai-modules/index.md).
+
 Status: **working** (implemented and tested), **partial** (works, with gaps
 listed on the page), **planned** (designed, not implemented).
+
+**Big TODO:** a full UI/UX overhaul (settings consolidated, menus and protocol
+rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 
 | Functionality | Status | Page | In one line |
 |---|---|---|---|
@@ -26,10 +32,14 @@ listed on the page), **planned** (designed, not implemented).
 | LLM endpoint | working | [llm-endpoint.md](llm-endpoint.md) | `llm.internal` in the VM: the user's key added by the server, never in the VM |
 | SSH agent | working | [ssh-agent.md](ssh-agent.md) | The VM's SSH agent is the page: the private key never enters the VM |
 | GitHub | partial | [github.md](github.md) | "Connect GitHub" (device flow): the token goes to the vault |
-| Modules | partial | [modules.md](modules.md) | A catalogue of modules; the user's configuration (no secrets) on the server |
+| Module system | partial | [modules.md](modules.md) | The catalogue, the user's configuration (no secrets), module types and scopes |
 | User interface (Bureau) | partial | [ui-user.md](ui-user.md) | Spaces, modules, account, and the assistant (Baloo) |
 | Code interface | working | [ui-code.md](ui-code.md) | The VS Code workbench on the VM: files, terminals, the assistant |
 | Assistant | partial | [assistant.md](assistant.md) | A Rig agent (wasm, in a worker) acting on the VM |
+| Module protocol | partial | [module-protocol.md](module-protocol.md) | Manifests (spec), personalities, directives by scope, `~/.session-config/` |
+| UI/UX overhaul | planned | [ux-overhaul.md](ux-overhaul.md) | The big pass to make the PoC usable: one Settings area, onboarding, modules from manifests, real spaces |
+| Gaston parity | partial | [gaston-parity.md](gaston-parity.md) | Gaston's capabilities (mail, git, SSH, Telegram, accounting) mapped to modules |
+| Languages (i18n) | working | [i18n.md](i18n.md) | English and French: menu, Bureau, assistant view, catalogue |
 
 ## Tests at a glance
 

@@ -182,10 +182,16 @@ in
       description = "git over HTTPS: a token for the host (git-credential-nixontab)";
       programs = [ config.programs.git.package ];
     };
+    # Mail (the mail-account module): himalaya reads mail/<account> through
+    # its auth.cmd; the page writes its config (ui/src/sessionconfig.ts).
+    nixontab.secrets."mail/*" = {
+      description = "mail accounts: the password, read by himalaya only";
+      programs = [ pkgs.himalaya ];
+    };
     programs.git.enable = true;
     programs.git.config.credential.helper = "nixontab";
 
-    environment.systemPackages = [ client gitHelper ];
+    environment.systemPackages = [ client gitHelper pkgs.himalaya ];
 
     # SSH: the agent is the page's (ui/src/sshagent.ts), the private key never
     # comes here. The user's agent socket is relayed to it over vsock.

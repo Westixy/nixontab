@@ -3,72 +3,90 @@
   "modules": [
     {
       "id": "assistant",
-      "name": "Assistant",
+      "name": { "en": "Assistant", "fr": "Assistant" },
       "icon": "assistant",
-      "summary": "Baloo, ton assistant : il lit ton courrier, met à jour tes sites et tient ta compta avec toi.",
+      "summary": { "en": "Your assistant: it reads your mail, updates your sites and keeps your accounts with you.",
+                   "fr": "Ton assistant : il lit ton courrier, met à jour tes sites et tient ta compta avec toi." },
       "status": "available",
       "fields": [
-        { "key": "engine", "label": "Moteur", "type": "select", "default": "claude",
-          "options": [ { "value": "claude", "label": "Claude (Anthropic)" }, { "value": "ironclaw", "label": "IronClaw (bientôt)" } ] },
-        { "key": "persona", "label": "Personnalité", "type": "select", "default": "baloo",
-          "options": [ { "value": "baloo", "label": "Baloo : détendu, efficace" }, { "value": "sobre", "label": "Sobre : factuel, sans fioritures" } ] },
-        { "key": "model", "label": "Modèle", "type": "text", "default": "claude-sonnet-5-5", "placeholder": "claude-sonnet-5-5" }
+        { "key": "engine", "label": { "en": "Engine", "fr": "Moteur" }, "type": "select", "default": "claude",
+          "options": [ { "value": "claude", "label": { "en": "Claude (Anthropic)", "fr": "Claude (Anthropic)" } },
+                       { "value": "ironclaw", "label": { "en": "IronClaw (soon)", "fr": "IronClaw (bientôt)" } } ] },
+        { "key": "model", "label": { "en": "Model", "fr": "Modèle" }, "type": "text", "default": "claude-sonnet-5-5", "placeholder": "claude-sonnet-5-5" }
       ],
       "secrets": [
-        { "name": "llm/anthropic", "label": "Clé API Anthropic", "help": "console.anthropic.com → API keys. Elle reste chiffrée ; la machine ne la voit jamais." }
+        { "name": "llm/anthropic", "label": { "en": "Anthropic API key", "fr": "Clé API Anthropic" },
+          "help": { "en": "console.anthropic.com → API keys. It stays encrypted; the machine never sees it.",
+                    "fr": "console.anthropic.com → API keys. Elle reste chiffrée ; la machine ne la voit jamais." } }
       ]
     },
     {
       "id": "mail",
-      "name": "Courrier",
+      "name": { "en": "Mail", "fr": "Courrier" },
       "icon": "mail",
-      "summary": "Tes boîtes mail : Baloo les lit, trie et prépare tes réponses (avec himalaya).",
+      "summary": { "en": "Your mailboxes: the assistant reads, sorts and drafts your replies (with himalaya).",
+                   "fr": "Tes boîtes mail : l'assistant les lit, trie et prépare tes réponses (avec himalaya)." },
       "status": "available",
       "space": "courrier",
-      "instances": { "label": "Boîte", "add": "Ajouter une boîte", "idField": "id" },
+      "instances": { "label": { "en": "Mailbox", "fr": "Boîte" }, "add": { "en": "Add a mailbox", "fr": "Ajouter une boîte" }, "idField": "id" },
       "fields": [
-        { "key": "id", "label": "Nom court", "type": "text", "placeholder": "perso", "required": true, "pattern": "^[a-z0-9-]{1,32}$" },
-        { "key": "address", "label": "Adresse", "type": "email", "placeholder": "toi@exemple.ch", "required": true },
-        { "key": "imap", "label": "Serveur IMAP", "type": "text", "placeholder": "imap.exemple.ch:993" },
-        { "key": "smtp", "label": "Serveur SMTP", "type": "text", "placeholder": "smtp.exemple.ch:587" },
-        { "key": "login", "label": "Identifiant", "type": "text", "placeholder": "souvent l'adresse" }
+        { "key": "id", "label": { "en": "Short name", "fr": "Nom court" }, "type": "text", "placeholder": "perso", "required": true, "pattern": "^[a-z0-9-]{1,32}$" },
+        { "key": "address", "label": { "en": "Address", "fr": "Adresse" }, "type": "email", "placeholder": "you@example.com", "required": true },
+        { "key": "imap", "label": { "en": "IMAP server", "fr": "Serveur IMAP" }, "type": "text", "placeholder": "imap.example.com:993" },
+        { "key": "smtp", "label": { "en": "SMTP server", "fr": "Serveur SMTP" }, "type": "text", "placeholder": "smtp.example.com:587" },
+        { "key": "login", "label": { "en": "Login", "fr": "Identifiant" }, "type": "text",
+          "placeholder": { "en": "often the address", "fr": "souvent l'adresse" } },
+        { "key": "sendTo", "label": { "en": "Send only to (optional)", "fr": "Envoyer seulement à (facultatif)" }, "type": "text",
+          "placeholder": { "en": "me@example.com, other@example.com (empty: anyone, after your yes)", "fr": "moi@exemple.ch, autre@exemple.ch (vide : à tous, après ton oui)" } },
+        { "key": "security", "label": { "en": "Security", "fr": "Sécurité" }, "type": "select", "default": "auto",
+          "options": [ { "value": "auto", "label": { "en": "Automatic (TLS / STARTTLS by port)", "fr": "Automatique (TLS / STARTTLS selon le port)" } },
+                       { "value": "none", "label": { "en": "None (local test server only)", "fr": "Aucune (serveur de test local seulement)" } } ] }
       ],
       "secrets": [
-        { "name": "mail/{instance}", "label": "Mot de passe (d'application)", "help": "De préférence un mot de passe d'application, pas celui du compte." }
+        { "name": "mail/{instance}", "label": { "en": "Password (app password)", "fr": "Mot de passe (d'application)" },
+          "help": { "en": "Preferably an app password, not the account's.", "fr": "De préférence un mot de passe d'application, pas celui du compte." } }
       ]
     },
     {
       "id": "compta",
-      "name": "Compta",
+      "name": { "en": "Accounting", "fr": "Compta" },
       "icon": "compta",
-      "summary": "Ta compta Dolibarr : clients, temps, factures (QR-facture suisse), paiements, avec doli.",
+      "summary": { "en": "Your Dolibarr accounting: clients, time, invoices (Swiss QR-bill), payments.",
+                   "fr": "Ta compta Dolibarr : clients, temps, factures (QR-facture suisse), paiements." },
       "status": "available",
       "space": "compta",
       "fields": [
-        { "key": "url", "label": "Adresse de Dolibarr", "type": "url", "placeholder": "https://compta.exemple.ch", "required": true },
-        { "key": "user", "label": "Utilisateur API", "type": "text", "placeholder": "baloo" }
+        { "key": "url", "label": { "en": "Dolibarr address", "fr": "Adresse de Dolibarr" }, "type": "url", "placeholder": "https://compta.example.com", "required": true },
+        { "key": "user", "label": { "en": "API user", "fr": "Utilisateur API" }, "type": "text", "placeholder": "baloo" }
       ],
       "secrets": [
-        { "name": "compta/dolibarr", "label": "Clé API Dolibarr", "help": "Dolibarr → ton utilisateur → Clé API." }
+        { "name": "compta/dolibarr", "label": { "en": "Dolibarr API key", "fr": "Clé API Dolibarr" },
+          "help": { "en": "Dolibarr → your user → API key.", "fr": "Dolibarr → ton utilisateur → Clé API." } }
       ]
     },
     {
       "id": "sites",
-      "name": "Sites web",
+      "name": { "en": "Websites", "fr": "Sites web" },
       "icon": "sites",
-      "summary": "Tes sites : modifier, prévisualiser, publier sur GitHub, en FTP ou en SSH.",
+      "summary": { "en": "Your sites: edit, preview, publish on GitHub, over FTP or SSH.",
+                   "fr": "Tes sites : modifier, prévisualiser, publier sur GitHub, en FTP ou en SSH." },
       "status": "available",
       "space": "sites",
-      "instances": { "label": "Site", "add": "Ajouter un site", "idField": "id" },
+      "instances": { "label": { "en": "Site", "fr": "Site" }, "add": { "en": "Add a site", "fr": "Ajouter un site" }, "idField": "id" },
       "fields": [
-        { "key": "id", "label": "Nom court", "type": "text", "placeholder": "monsite", "required": true, "pattern": "^[a-z0-9-]{1,32}$" },
-        { "key": "publish", "label": "Publication", "type": "select", "default": "github",
-          "options": [ { "value": "github", "label": "GitHub (dépôt)" }, { "value": "ftp", "label": "FTP / FTPS" }, { "value": "ssh", "label": "SSH / rsync" } ] },
-        { "key": "source", "label": "Dépôt ou serveur", "type": "text", "placeholder": "github.com/moi/monsite ou ftp.hebergeur.ch" },
-        { "key": "path", "label": "Dossier distant", "type": "text", "placeholder": "/www" }
+        { "key": "id", "label": { "en": "Short name", "fr": "Nom court" }, "type": "text", "placeholder": "mysite", "required": true, "pattern": "^[a-z0-9-]{1,32}$" },
+        { "key": "publish", "label": { "en": "Publishing", "fr": "Publication" }, "type": "select", "default": "github",
+          "options": [ { "value": "github", "label": { "en": "GitHub (repository)", "fr": "GitHub (dépôt)" } },
+                       { "value": "ftp", "label": { "en": "FTP / FTPS", "fr": "FTP / FTPS" } },
+                       { "value": "ssh", "label": { "en": "SSH / rsync", "fr": "SSH / rsync" } } ] },
+        { "key": "source", "label": { "en": "Repository or server", "fr": "Dépôt ou serveur" }, "type": "text",
+          "placeholder": { "en": "github.com/me/mysite or ftp.host.com", "fr": "github.com/moi/monsite ou ftp.hebergeur.ch" } },
+        { "key": "path", "label": { "en": "Remote folder", "fr": "Dossier distant" }, "type": "text", "placeholder": "/www" }
       ],
       "secrets": [
-        { "name": "ftp/{instance}", "label": "Mot de passe FTP", "help": "Seulement pour une publication FTP. GitHub : « Connecter GitHub » dans Compte ; SSH : ta clé SSH (Compte)." }
+        { "name": "ftp/{instance}", "label": { "en": "FTP password", "fr": "Mot de passe FTP" },
+          "help": { "en": "Only for FTP publishing. GitHub: \"Connect GitHub\" in Account; SSH: your SSH key (Account).",
+                    "fr": "Seulement pour une publication FTP. GitHub : « Connecter GitHub » dans Compte ; SSH : ta clé SSH (Compte)." } }
       ]
     }
   ]

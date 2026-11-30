@@ -4,29 +4,65 @@
 import './splash.css'
 import './agent.css'
 import './desk.css'
-import { rememberInterface, savedInterface, startDesk, type Interface } from './desk'
+import { refreshSession, rememberInterface, savedInterface, startDesk, type Interface } from './desk'
+import { lang } from './i18n'
 import { createHost } from './rpc.js'
-import { prepareVm, rememberSettings, startVm, type Settings } from './vm'
+import { prepareVm, rememberSettings, startVm, type Settings, type Vm } from './vm'
 import { loadShell } from './shell'
 
 const shell = await loadShell()
+shell.setLanguage(lang()) // the components' strings (shell/src/i18n.rs)
 const splash = new shell.Splash(document.body)
 
-// The boot menu: a short countdown, then boot; any key opens the machine's
-// settings. ?boot=now skips it with the default entry (resume a saved session,
-// else boot), ?boot=menu opens the settings at once.
+// First the splash asks who is there; meanwhile the machine of the user this
+// browser knows starts behind it (their saved session, else a boot, as the
+// boot menu would by default). Signing in as someone else, a new guest, or
+// other machine settings: the page reloads into that choice (PENDING_KEY).
+// ?boot=now skips the questions (the default entry); ?boot=menu opens the
+// machine's settings at once.
+const PENDING_KEY = 'nixontab.boot.pending'
+type Pending = { who: 'done'; settings?: Settings; ui?: Interface }
+let pending: Pending | null = null
+try { pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null'); sessionStorage.removeItem(PENDING_KEY) } catch {}
+
 const prepared = await prepareVm().catch((e) => { splash.fail(`Cannot start the VM: ${e.message}`); throw e })
+const vault = prepared.vault
 const param = new URLSearchParams(location.search).get('boot')
-let settings: Settings = {
+let settings: Settings = pending?.settings ?? {
   cpus: prepared.menu.cpus.value, memoryMiB: prepared.menu.memoryMiB.value,
   diskGiB: prepared.menu.diskGiB?.value, keep: prepared.menu.keep,
-  resume: prepared.session != null && prepared.vault.unlocked
+  resume: prepared.session != null && vault.unlocked
 }
 // ?ui=code|user overrides the remembered interface (tests, links).
 const uiParam = new URLSearchParams(location.search).get('ui')
-let ui: Interface = uiParam === 'code' || uiParam === 'user' ? uiParam : savedInterface()
-if (param !== 'now') {
-  const vault = prepared.vault
+let ui: Interface = uiParam === 'code' || uiParam === 'user' ? uiParam : pending?.ui ?? savedInterface()
+
+/** Start the machine and show its boot on the splash. */
+function launch(s: Settings): Promise<Vm> {
+  if (s.resume) splash.resuming()
+  splash.step('emulator')
+  return startVm(prepared, s, {
+    onStep: (id) => splash.step(id),
+    onResumeFailed: (why) => console.warn(`booting instead: ${why}`)
+  }).then((vm) => {
+    splash.log(vm.history())
+    vm.onConsole((bytes) => splash.log(bytes))
+    void vm.kernel.exited.then((e) => { if (!leaving) splash.fail(`The VM stopped: ${e.reason ?? `code ${e.code}`}`) })
+    return vm
+  }).catch((e) => { splash.fail(`Cannot start the VM: ${e.message}`); throw e })
+}
+let leaving = false
+/** Reload into another choice (the machine started behind is dropped, not saved). */
+function reloadInto(p: Pending, early: Promise<Vm> | null): Promise<never> {
+  leaving = true
+  sessionStorage.setItem(PENDING_KEY, JSON.stringify(p))
+  void early?.then((vm) => (vm.kernel as any).terminate?.()).finally(() => location.reload())
+  if (!early) location.reload()
+  return new Promise<never>(() => {}) // the page goes away
+}
+
+// The boot menu (the machine's settings, the key).
+async function bootMenu(seconds: number): Promise<Settings> {
   // What the menu's Key section does; each gives back the key's new state.
   const state = () => ({ ...vault.state(), resumable: prepared.session?.recipient === vault.account.recipient })
   const step = async (f: () => Promise<unknown>) => { await f(); return state() }
@@ -44,27 +80,39 @@ if (param !== 'now') {
     toServer: () => step(() => vault.giveKeyToServer()),
     keep: (on: boolean) => step(() => vault.keepOnDevice(on))
   }
-  const choice = await splash.configure({ ...prepared.menu, seconds: param === 'menu' ? 0 : 3, ui }, actions)
+  const choice = await splash.configure({ ...prepared.menu, vault: state(), seconds, ui }, actions)
   const { remember, ui: chosenUi, ...chosen } = choice
-  settings = chosen
   ui = chosenUi === 'code' ? 'code' : 'user'
   rememberInterface(ui)
-  rememberSettings(remember ? settings : null)
+  rememberSettings(remember ? chosen : null)
+  return chosen
 }
-if (settings.resume) splash.resuming()
-splash.step('emulator')
+const same = (a: Settings, b: Settings) => a.cpus === b.cpus && a.memoryMiB === b.memoryMiB && a.diskGiB === b.diskGiB
+  && a.keep === b.keep && !!a.resume === !!b.resume && !b.reset
 
-const vm = await startVm(prepared, settings, {
-  onStep: (id) => splash.step(id),
-  onResumeFailed: (why) => console.warn(`booting instead: ${why}`)
-})
-  .catch((e) => { splash.fail(`Cannot start the VM: ${e.message}`); throw e })
+let early: Promise<Vm> | null = null
+if (param !== 'now' && !pending?.settings) {
+  // The known user's machine starts now, unless the key must be given first
+  // (a saved session to decrypt) or the settings are asked for.
+  if (param !== 'menu' && vault.unlocked) early = launch(settings)
+  let next = pending?.who === 'done' ? 'continue' : 'ask'
+  if (next === 'ask') {
+    next = await splash.who({ username: vault.account.username }, {
+      login: async (u: string, p: string) => { await vault.login(u, p); await reloadInto({ who: 'done', ui }, early) },
+      register: (u: string, p: string) => vault.register(u, p), // the same user, named: their machine goes on
+      guest: async () => { await vault.logout(); await reloadInto({ who: 'done', ui }, early) }
+    })
+  }
+  if (next === 'settings' || !early) {
+    const chosen = await bootMenu(next === 'settings' || param === 'menu' ? 0 : 3)
+    if (early && !same(settings, chosen)) await reloadInto({ who: 'done', settings: chosen, ui }, early)
+    settings = chosen
+  }
+}
+const vm = await (early ?? launch(settings))
 const host = createHost(vm) // RPC for the agent worker and apps (fs.*, vm.exec, agent.*)
 ;(window as any).nixontab = { vm, host, settings, vault: prepared.vault } // devtools
 
-splash.log(vm.history())
-vm.onConsole((bytes) => splash.log(bytes))
-void vm.kernel.exited.then((e) => splash.fail(`The VM stopped: ${e.reason ?? `code ${e.code}`}`))
 if (vm.persistence === 'memory') console.warn('throwaway disk: changes in this tab are not kept')
 
 // The interface loads behind the splash while the guest boots.
@@ -72,11 +120,39 @@ const agentBridge = {
   call: (method: string, params: unknown) => host.handle(method, params),
   onEvent: (cb: (kind: string, data: unknown) => void) => host.onAgentEvent(cb)
 }
+// Both interfaces live side by side on the same VM: switching only shows one
+// and hides the other (each is mounted the first time it is shown).
 const container = document.getElementById('workbench')!
-const workbench = ui === 'code'
-  ? import('./workbench').then(({ startWorkbench }) => startWorkbench(container, vm, { mountAgent: (el) => new shell.AgentView(el, agentBridge) }))
-    .catch((e) => { splash.fail(`Workbench failed: ${e.message}`); throw e })
-  : Promise.resolve(startDesk(container, shell, { vm, vault: prepared.vault, settings, agentBridge }))
+const panes = { user: document.createElement('div'), code: document.createElement('div') }
+for (const p of Object.values(panes)) { p.className = 'nx-pane'; p.hidden = true; container.append(p) }
+const back = Object.assign(document.createElement('button'), {
+  className: 'nx-back-to-user',
+  textContent: lang() === 'fr' ? '↩ Bureau' : '↩ Desk',
+  title: lang() === 'fr' ? 'Revenir à l\'interface utilisateur' : 'Back to the user interface',
+  hidden: true
+})
+document.body.append(back)
+const ctx = { vm, vault: prepared.vault, settings, ui, image: prepared.image, agentBridge, switchUi: (u: 'user' | 'code') => void showUi(u) }
+const mounted: Partial<Record<'user' | 'code', Promise<void>>> = {}
+function mount(u: 'user' | 'code'): Promise<void> {
+  return (mounted[u] ??= u === 'code'
+    ? import('./workbench').then(({ startWorkbench }) => startWorkbench(panes.code, vm, { mountAgent: (el) => new shell.AgentView(el, agentBridge) }))
+    : Promise.resolve(void startDesk(panes.user, shell, { ...ctx, ui: 'user' })))
+}
+async function showUi(u: 'user' | 'code'): Promise<void> {
+  rememberInterface(u)
+  ctx.ui = u
+  panes.user.hidden = u !== 'user'
+  panes.code.hidden = u !== 'code'
+  back.hidden = u !== 'code'
+  await mount(u)
+  // The workbench lays itself out on resize; it was measured hidden.
+  window.dispatchEvent(new Event('resize'))
+  // ~/.session-config/ says which interface is in use; the Bureau refreshes itself.
+  if (u === 'code') void refreshSession(ctx).catch(() => {})
+}
+back.addEventListener('click', () => void showUi('user'))
+const workbench = showUi(ui).catch((e) => { splash.fail(`Interface failed: ${e.message}`); throw e })
 
 await Promise.all([vm.booted, workbench])
 splash.done()

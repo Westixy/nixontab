@@ -304,6 +304,16 @@ enum ProviderConfig {
     },
 }
 
+/// What `init` takes: a provider, and optionally a persona (who the
+/// assistant is and its house rules, e.g. Baloo's), added to the preamble.
+#[derive(Deserialize)]
+struct InitConfig {
+    #[serde(flatten)]
+    provider: ProviderConfig,
+    #[serde(default)]
+    persona: Option<String>,
+}
+
 fn non_empty(field: &str, value: &str) -> Result<(), JsValue> {
     if value.trim().is_empty() { Err(js_err(format!("{field} is empty"))) } else { Ok(()) }
 }
@@ -311,28 +321,32 @@ fn non_empty(field: &str, value: &str) -> Result<(), JsValue> {
 /// Configure the agent (credentials stay in this worker's memory only).
 #[wasm_bindgen]
 pub fn init(config: JsValue) -> Result<(), JsValue> {
-    let config: ProviderConfig = serde_wasm_bindgen::from_value(config).map_err(js_err)?;
+    let InitConfig { provider: config, persona } = serde_wasm_bindgen::from_value(config).map_err(js_err)?;
+    let preamble = match persona.as_deref().map(str::trim) {
+        Some(p) if !p.is_empty() => format!("{PREAMBLE}\n\n{p}"),
+        _ => PREAMBLE.to_owned(),
+    };
     let default_model = || anthropic::completion::CLAUDE_OPUS_5_5.to_owned();
     let agent = match config {
         ProviderConfig::AnthropicKey { api_key, model } => {
             non_empty("apiKey", &api_key)?;
             let http = BrowserClient { auth: Auth::AnthropicKey, ..Default::default() };
             let client = AnthropicConfig::new(api_key).connect(http);
-            build(AgentBuilder::new(client.completion(model.unwrap_or_else(default_model))))
+            build(AgentBuilder::new(client.completion(model.unwrap_or_else(default_model))), &preamble)
         }
         ProviderConfig::AnthropicOauth { access_token, model } => {
             non_empty("accessToken", &access_token)?;
             // Rig always sends x-api-key; the client swaps it for the bearer.
             let http = BrowserClient { auth: Auth::AnthropicOAuth(access_token), ..Default::default() };
             let client = AnthropicConfig::new("oauth").connect(http);
-            build(AgentBuilder::new(client.completion(model.unwrap_or_else(default_model))))
+            build(AgentBuilder::new(client.completion(model.unwrap_or_else(default_model))), &preamble)
         }
         ProviderConfig::OpenaiCompatible { base_url, api_key, model } => {
             non_empty("baseUrl", &base_url)?;
             non_empty("model", &model)?;
             let http = BrowserClient { auth: Auth::OpenAiCompatible, ..Default::default() };
             let client = OpenAIConfig::new(api_key).with_base_url(base_url).connect(http);
-            build(AgentBuilder::new(client.chat(model)))
+            build(AgentBuilder::new(client.chat(model)), &preamble)
         }
     };
     STATE.with(|s| s.replace(Some(State { agent, history: Vec::new() })));
@@ -340,9 +354,9 @@ pub fn init(config: JsValue) -> Result<(), JsValue> {
 }
 
 /// The same agent whatever the provider: preamble, limits, VM tools.
-fn build(builder: AgentBuilder) -> Agent {
+fn build(builder: AgentBuilder, preamble: &str) -> Agent {
     builder
-        .preamble(PREAMBLE)
+        .preamble(preamble)
         .max_tokens(16_000)
         .default_max_turns(30)
         .tool(VmExec)

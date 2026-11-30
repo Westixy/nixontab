@@ -66,7 +66,7 @@ impl Model {
                     .ok()
                     .and_then(|m| m.as_string())
                     .or_else(|| e.as_string())
-                    .unwrap_or_else(|| "unknown error".into())
+                    .unwrap_or_else(|| crate::i18n::tr("unknown error").into())
             });
             then(r);
         });
@@ -84,6 +84,8 @@ impl Model {
             "assistant" => self.push(Entry::Assistant(s("text"))),
             "error" => self.push(Entry::Error(s("message"))),
             "busy" => self.busy.set(data.as_bool().unwrap_or(false)),
+            // The page configured the agent (e.g. the Bureau, from the vault).
+            "ready" => self.ready.set(data.as_bool().unwrap_or(true)),
             _ => {}
         }
     }
@@ -167,24 +169,24 @@ fn ProviderForm(m: Model) -> impl IntoView {
 
     view! {
         <form class="nx-form" on:submit=submit>
-            <p class="nx-dim">"Connect a model. Credentials stay in the agent worker's memory for this tab only: not stored, not sent to the VM."</p>
-            <label>"Provider"
+            <p class="nx-dim">{crate::i18n::tr("Connect a model. Credentials stay in the agent worker's memory for this tab only: not stored, not sent to the VM.")}</p>
+            <label>{crate::i18n::tr("Provider")}
                 <select on:change=move |ev| provider.set(event_target_value(&ev))>
-                    <option value="anthropic-key">"Anthropic · API key"</option>
-                    <option value="anthropic-oauth">"Anthropic · OAuth access token"</option>
-                    <option value="openai-compatible">"OpenAI-compatible endpoint"</option>
+                    <option value="anthropic-key">{crate::i18n::tr("Anthropic · API key")}</option>
+                    <option value="anthropic-oauth">{crate::i18n::tr("Anthropic · OAuth access token")}</option>
+                    <option value="openai-compatible">{crate::i18n::tr("OpenAI-compatible endpoint")}</option>
                 </select>
             </label>
             <Show when=is("openai-compatible")>
-                <label>"Base URL"
+                <label>{crate::i18n::tr("Base URL")}
                     <input type="url" placeholder="https://api.openai.com/v1" prop:value=base_url on:input=move |ev| base_url.set(event_target_value(&ev))/>
                 </label>
             </Show>
             <label>
                 {move || match provider.get().as_str() {
-                    "anthropic-key" => "API key",
-                    "anthropic-oauth" => "Access token",
-                    _ => "API key (optional for local servers)",
+                    "anthropic-key" => {crate::i18n::tr("API key")},
+                    "anthropic-oauth" => {crate::i18n::tr("Access token")},
+                    _ => {crate::i18n::tr("API key (optional for local servers)")},
                 }}
                 <input type="password" autocomplete="off" node_ref=secret
                     placeholder=move || match provider.get().as_str() {
@@ -194,17 +196,17 @@ fn ProviderForm(m: Model) -> impl IntoView {
                     }/>
             </label>
             <label>
-                {move || if provider.get() == "openai-compatible" { "Model (required)" } else { "Model (default: claude-opus-5-5)" }}
+                {move || if provider.get() == "openai-compatible" { crate::i18n::tr("Model (required)") } else { crate::i18n::tr("Model (default: claude-opus-5-5)") }}
                 <input type="text" spellcheck="false" prop:value=model_name on:input=move |ev| model_name.set(event_target_value(&ev))/>
             </label>
             <Show when=is("openai-compatible")>
                 <label class="nx-check">
                     <input type="checkbox" prop:checked=relay on:change=move |ev| relay.set(event_target_checked(&ev))/>
-                    "Go through the nixontab relay"
+                    crate::i18n::tr("Go through the nixontab relay")
                 </label>
-                <p class="nx-dim">"Calls go straight from your browser, which needs the endpoint to allow CORS (OpenAI and OpenRouter do). For one that does not, use the relay: requests pass through this site's server, which does not store the key."</p>
+                <p class="nx-dim">{crate::i18n::tr("Calls go straight from your browser, which needs the endpoint to allow CORS (OpenAI and OpenRouter do). For one that does not, use the relay: requests pass through this site's server, which does not store the key.")}</p>
             </Show>
-            <button type="submit" class="nx-button">"Start"</button>
+            <button type="submit" class="nx-button">{crate::i18n::tr("Start")}</button>
             {move || error.get().map(|e| view! { <p class="nx-error">{e}</p> })}
         </form>
     }
@@ -238,21 +240,21 @@ fn Chat(m: Model) -> impl IntoView {
             <div class="nx-log" node_ref=log_ref aria-live="polite">
                 <For each=move || m.entries.get() key=|(id, _)| *id children=move |(_, e)| view_entry(e)/>
                 <Show when=move || m.entries.with(|v| v.is_empty())>
-                    <p class="nx-dim nx-empty">"Ask the agent to do something in the VM. It runs commands and edits files as root; watch it work in the terminal."</p>
+                    <p class="nx-dim nx-empty">{crate::i18n::tr("Ask the agent to do something in the VM. It runs commands and edits files as your user; watch it work in the terminal.")}</p>
                 </Show>
             </div>
-            <div class="nx-working">{move || if m.busy.get() { "working…" } else { "" }}</div>
+            <div class="nx-working">{move || if m.busy.get() { crate::i18n::tr("working…") } else { "" }}</div>
             <form class="nx-prompt" on:submit=move |ev| { ev.prevent_default(); send(); }>
                 <textarea
-                    placeholder="Ask… (Enter to send, Shift+Enter for a newline)"
+                    placeholder=crate::i18n::tr("Ask… (Enter to send, Shift+Enter for a newline)")
                     prop:value=text
                     on:input=move |ev| text.set(event_target_value(&ev))
                     on:keydown=move |ev: leptos::ev::KeyboardEvent| {
                         if ev.key() == "Enter" && !ev.shift_key() { ev.prevent_default(); send(); }
                     }></textarea>
                 <div class="nx-actions">
-                    <button type="submit" class="nx-button" disabled=move || m.busy.get()>"Send"</button>
-                    <button type="button" class="nx-button nx-secondary" title="Forget the conversation" on:click=reset>"Reset"</button>
+                    <button type="submit" class="nx-button" disabled=move || m.busy.get()>{crate::i18n::tr("Send")}</button>
+                    <button type="button" class="nx-button nx-secondary" title=crate::i18n::tr("Forget the conversation") on:click=reset>{crate::i18n::tr("Reset")}</button>
                 </div>
             </form>
         </div>

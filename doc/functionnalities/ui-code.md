@@ -7,12 +7,12 @@
 <!-- index -->
 - L19: TL;DR
 - L26: Technical documentation
-- L37: Dependencies
-- L41: Known problems
-- L47: TODO
-- L51: Tests
-  - L53: Covered
-  - L58: Not covered
+- L43: Dependencies
+- L47: Known problems
+- L53: TODO
+- L57: Tests
+  - L59: Covered
+  - L64: Not covered
 
 <!-- /index -->
 
@@ -31,6 +31,12 @@ search, and the assistant in the activity bar. Chosen in the boot menu
   rename through `exec` as `user` (paths as arguments, never in the script).
 - `GuestTerminalBackend`: `vm.openPty()` (a login shell), resize, signals;
   input queued until the VM is up.
+- `~/.session-config/` is written at the start (module-protocol.md): the
+  session's whole configuration, readable here as files.
+- A **↩ Desk / Bureau** button (top right) switches back to the user
+  interface **in place**: both interfaces are mounted side by side on the same
+  VM (`main.ts`, `showUi`), each the first time it is shown; switching only
+  hides one and shows the other (no reload, no snapshot, no reboot).
 - `rpc.js`: the host API for the agent worker and apps (`fs.read`,
   `fs.write`, `vm.exec`, `agent.*`), over postMessage.
 

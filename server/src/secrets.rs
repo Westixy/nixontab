@@ -60,7 +60,32 @@ pub struct User {
     /// sha256 of the other browsers' tokens (logins).
     #[serde(default)]
     tokens: Vec<String>,
+    /// Temporary tokens an admin got to act as this user.
+    #[serde(default)]
+    impersonations: Vec<Impersonation>,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Impersonation {
+    hash: String,
+    /// The admin's username.
+    by: String,
+    expires: u64,
+}
+
+/// A user as an admin sees them (no secrets).
+#[derive(Debug, Serialize)]
+pub struct UserSummary {
+    pub id: String,
+    pub username: Option<String>,
+    pub mode: Mode,
+    pub created: u64,
+    pub secrets: usize,
+    pub modules: Vec<String>,
+}
+
+/// How long an admin may act as a user with one token.
+const IMPERSONATION_SECS: u64 = 3600;
 
 #[derive(Debug, Serialize)]
 pub struct SecretInfo {
@@ -210,6 +235,7 @@ impl Store {
             username: None,
             password_hash: None,
             tokens: Vec::new(),
+            impersonations: Vec::new(),
         };
         let wrapped = age::encrypt(&self.server.to_public(), key.to_string().expose_secret().as_bytes())
             .map_err(|e| Error::Invalid(e.to_string()))?;
@@ -221,13 +247,56 @@ impl Store {
 
     /// The user a bearer token belongs to.
     pub fn auth(&self, token: &str) -> Option<User> {
+        self.auth_as(token).map(|(u, _)| u)
+    }
+
+    /// The user, and the admin acting as them if the token is an impersonation.
+    pub fn auth_as(&self, token: &str) -> Option<(User, Option<String>)> {
         let (id, secret) = token.split_once('.')?;
         if !valid_id(id) {
             return None;
         }
         let user = self.load_user(id)?;
         let hash = sha256_hex(secret.as_bytes());
-        (user.token_hash == hash || user.tokens.contains(&hash)).then_some(user)
+        if user.token_hash == hash || user.tokens.contains(&hash) {
+            return Some((user, None));
+        }
+        let by = user.impersonations.iter().find(|i| i.hash == hash && i.expires > now()).map(|i| i.by.clone())?;
+        Some((user, Some(by)))
+    }
+
+    // --- admin ----------------------------------------------------------------
+
+    /// Every user, as an admin sees them.
+    pub fn users(&self) -> Result<Vec<UserSummary>> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(self.dir.join("users"))? {
+            let id = entry?.file_name().to_string_lossy().into_owned();
+            let Some(user) = self.load_user(&id) else { continue };
+            let modules = self.modules(&user).ok()
+                .and_then(|v| v.as_object().map(|o| o.iter().filter(|(_, m)| m.get("enabled").and_then(|e| e.as_bool()) == Some(true)).map(|(k, _)| k.clone()).collect()))
+                .unwrap_or_default();
+            out.push(UserSummary { secrets: self.list(&user).map(|l| l.len()).unwrap_or(0), modules, id: user.id, username: user.username, mode: user.mode, created: user.created });
+        }
+        out.sort_by(|a, b| b.created.cmp(&a.created));
+        Ok(out)
+    }
+
+    /// A temporary token to act as a user (logged on both sides).
+    pub fn impersonate(&self, admin: &User, id: &str) -> Result<(User, String)> {
+        if !valid_id(id) {
+            return Err(Error::NotFound);
+        }
+        let mut user = self.load_user(id).ok_or(Error::NotFound)?;
+        let by = admin.username.clone().unwrap_or_else(|| admin.id.clone());
+        let secret = random_hex::<32>();
+        user.impersonations.retain(|i| i.expires > now());
+        user.impersonations.push(Impersonation { hash: sha256_hex(secret.as_bytes()), by: by.clone(), expires: now() + IMPERSONATION_SECS });
+        self.save_user(&user)?;
+        self.log(&user, &format!("impersonated by admin {by} (1 h)"));
+        self.log(admin, &format!("acting as {}", user.username.clone().unwrap_or_else(|| user.id.clone())));
+        let token = format!("{}.{secret}", user.id);
+        Ok((user, token))
     }
 
     fn load_user(&self, id: &str) -> Option<User> {
@@ -297,27 +366,46 @@ impl Store {
         Ok(())
     }
 
-    // --- modules --------------------------------------------------------------
+    // --- modules and profile ---------------------------------------------------
 
     /// The user's module configuration (no secrets), as the page saved it.
     pub fn modules(&self, user: &User) -> Result<serde_json::Value> {
-        match fs::read(self.user_dir(&user.id).join("modules.json")) {
+        self.document(user, "modules.json")
+    }
+
+    pub fn set_modules(&self, user: &User, config: &serde_json::Value) -> Result<()> {
+        self.set_document(user, "modules.json", config)
+    }
+
+    /// The user's profile for the agents: their personality and their
+    /// user-scope directives (doc/functionnalities/module-protocol.md).
+    pub fn profile(&self, user: &User) -> Result<serde_json::Value> {
+        self.document(user, "profile.json")
+    }
+
+    pub fn set_profile(&self, user: &User, profile: &serde_json::Value) -> Result<()> {
+        self.set_document(user, "profile.json", profile)
+    }
+
+    /// A JSON object the page keeps for the user (no secrets).
+    fn document(&self, user: &User, file: &str) -> Result<serde_json::Value> {
+        match fs::read(self.user_dir(&user.id).join(file)) {
             Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::Invalid(e.to_string())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(serde_json::json!({})),
             Err(e) => Err(e.into()),
         }
     }
 
-    pub fn set_modules(&self, user: &User, config: &serde_json::Value) -> Result<()> {
-        if !config.is_object() {
-            return Err(Error::Invalid("the module configuration is a JSON object".into()));
+    fn set_document(&self, user: &User, file: &str, value: &serde_json::Value) -> Result<()> {
+        if !value.is_object() {
+            return Err(Error::Invalid(format!("{file}: a JSON object")));
         }
-        let bytes = serde_json::to_vec_pretty(config).map_err(|e| Error::Invalid(e.to_string()))?;
+        let bytes = serde_json::to_vec_pretty(value).map_err(|e| Error::Invalid(e.to_string()))?;
         if bytes.len() > 256 * 1024 {
-            return Err(Error::Invalid("the module configuration is too large".into()));
+            return Err(Error::Invalid(format!("{file}: too large")));
         }
-        write_private(&self.user_dir(&user.id).join("modules.json"), &bytes)?;
-        self.log(user, "modules saved");
+        write_private(&self.user_dir(&user.id).join(file), &bytes)?;
+        self.log(user, &format!("{file} saved"));
         Ok(())
     }
 
@@ -546,6 +634,22 @@ mod tests {
     }
 
     #[test]
+    fn admins_impersonate_with_a_temporary_logged_token() {
+        let (dir, store) = store();
+        let (mut admin, _) = store.create_user().unwrap();
+        store.register(&mut admin, "boss", "correct horse battery").unwrap();
+        let (user, own) = store.create_user().unwrap();
+        assert_eq!(store.users().unwrap().len(), 2);
+        let (_, token) = store.impersonate(&admin, &user.id).unwrap();
+        let (who, by) = store.auth_as(&token).unwrap();
+        assert_eq!(who.id, user.id);
+        assert_eq!(by.as_deref(), Some("boss"));
+        assert_eq!(store.auth_as(&own).unwrap().1, None);
+        let log = fs::read_to_string(dir.path().join("users").join(&user.id).join("access.log")).unwrap();
+        assert!(log.contains("impersonated by admin boss"));
+    }
+
+    #[test]
     fn modules_are_kept_per_user() {
         let (_dir, store) = store();
         let (user, _) = store.create_user().unwrap();
@@ -554,6 +658,10 @@ mod tests {
         store.set_modules(&user, &cfg).unwrap();
         assert_eq!(store.modules(&user).unwrap(), cfg);
         assert!(store.set_modules(&user, &serde_json::json!([1])).is_err());
+        let p = serde_json::json!({ "personality": "baloo", "directives": [{ "id": "tu", "text": "Tutoie-moi." }] });
+        store.set_profile(&user, &p).unwrap();
+        assert_eq!(store.profile(&user).unwrap(), p);
+        assert_eq!(store.modules(&user).unwrap(), cfg);
     }
 
     #[test]

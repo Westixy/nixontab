@@ -128,3 +128,21 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); o
 #splash .menu a.button { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 6px; text-decoration: none;
                          border: 1px solid #5277c3; background: #5277c333; color: var(--fg); }
 #splash .menu button[hidden] { display: none; }
+
+/* code interface: back to the Bureau */
+.nx-back-to-user { position: fixed; top: 5px; right: 150px; z-index: 50; font: 600 12px/1 system-ui, sans-serif;
+  padding: 6px 10px; border-radius: 6px; border: 1px solid #5277c3; background: #5277c333; color: #c9d1d9; cursor: pointer; }
+.nx-back-to-user:hover { background: #5277c355; }
+.nx-back-to-user:disabled { opacity: .5; cursor: default; }
+#workbench > .nx-pane { position: absolute; inset: 0; }
+#workbench > .nx-pane[hidden], .nx-back-to-user[hidden] { display: none; }
+
+/* who is there (before the boot menu) */
+#splash .menu.who h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--fg); }
+#splash .menu .who-form { display: grid; gap: 8px; }
+#splash .menu .who-form input { font: inherit; color: var(--fg); background: #0003; border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; outline: none; }
+#splash .menu .who-form input:focus { border-color: var(--accent); }
+#splash .menu .behind { margin: 0; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+#splash .menu .spinner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: nx-pulse 1.2s ease-in-out infinite; }
+@keyframes nx-pulse { 50% { opacity: .25; } }

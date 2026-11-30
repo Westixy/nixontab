@@ -1,4 +1,4 @@
-# Modules
+# Module system
 
 **Status:** partial (catalogue and configuration; no image built from them yet)
 **Code:** `ui/public/modules/catalog.json`, `server/src/secrets.rs` (`modules`, `set_modules`), `server/src/api.rs` (`/api/modules`), `shell/src/desk.rs` (Modules page)
@@ -6,22 +6,23 @@
 ## Index
 <!-- index -->
 - L22: TL;DR
-- L31: Technical documentation
-  - L33: Catalogue (`ui/public/modules/catalog.json`)
-  - L50: Configuration (per user, `GET|PUT /api/modules`)
-  - L60: Status of a module (Bureau)
-- L65: Dependencies
-- L71: Known problems
-- L77: TODO
-- L85: Tests
-  - L87: Covered
-  - L94: Not covered
+- L32: Technical documentation
+  - L34: Catalogue (`ui/public/modules/catalog.json`)
+  - L51: Configuration (per user, `GET|PUT /api/modules`)
+  - L61: Status of a module (Bureau)
+- L66: Dependencies
+- L72: Known problems
+- L80: TODO
+- L91: Tests
+  - L93: Covered
+  - L100: Not covered
 
 <!-- /index -->
 
 ## TL;DR
 
-A module is something the user's machine can do: the **assistant**, **mail**
+The system the modules run on (each module has its own page: doc/ai-modules/,
+with its type, parameters and scope). A module is something the user's machine can do: the **assistant**, **mail**
 accounts, **compta** (Dolibarr via doli), **websites** (GitHub, FTP, SSH).
 Each declares its **fields** (configuration, saved on the server, no
 secrets) and its **secrets** (saved in the vault). The plan: the server
@@ -70,12 +71,17 @@ secret missing), **ready**.
 
 ## Known problems
 
-- The configuration changes nothing in the machine yet: no NixOS modules,
-  no image built from it.
+- No image is built from the configuration yet (module-protocol.md: rebuilding
+  the VM): the base image pre-installs every catalogue module's packages
+  (himalaya) and the page writes their files live; a module needing anything
+  else cannot work yet.
 - The catalogue is static in the site; field patterns are not validated.
 
 ## TODO
 
+- Typed modules (doc/ai-modules/index.md): a `type` per module, parameters that are
+  other modules (`module<git-forge>`), a scope (user / session / orga); split today's
+  catalogue (e.g. `sites` → `website` + `deploy-target` + `git-provider`).
 - NixOS modules per catalogue module (mail → himalaya + its secrets, compta
   → doli, sites → git/lftp/rsync, assistant → Baloo / IronClaw).
 - The server builds and caches an image per configuration hash; the page

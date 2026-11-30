@@ -1,5 +1,5 @@
 // Regenerate the line-number index of each functionality page
-// (doc/functionnalities/*.md), between <!-- index --> and <!-- /index -->:
+// (doc/functionnalities/*.md, doc/ai-modules/*.md), between <!-- index --> and <!-- /index -->:
 // every `## ` and `### ` heading with the line it is on, so that a reader (or
 // an LLM) can jump straight to it. Run after editing a page:
 //   node tools/doc-index.mjs [--check]
@@ -7,7 +7,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const dir = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "doc", "functionnalities");
+const root = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "doc");
+const dirs = ["functionnalities", "ai-modules"].map((d) => path.join(root, d)).filter((d) => fs.existsSync(d));
 const START = "<!-- index -->", END = "<!-- /index -->";
 const check = process.argv.includes("--check");
 let stale = [];
@@ -25,8 +26,8 @@ function render(lines, offset) {
   return out;
 }
 
-for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort()) {
-  const p = path.join(dir, file);
+for (const p of dirs.flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(".md")).sort().map((f) => path.join(d, f)))) {
+  const file = path.relative(root, p);
   const text = fs.readFileSync(p, "utf8");
   const lines = text.split("\n");
   const s = lines.indexOf(START), e = lines.indexOf(END);

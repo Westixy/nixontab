@@ -4,12 +4,14 @@
 //! - [`DeskView`]: the user interface ("Bureau"): spaces, modules, account.
 
 mod agent;
+mod i18n;
 mod desk;
 mod ansi;
 mod splash;
 
 pub use agent::AgentView;
 pub use desk::DeskView;
+pub use i18n::set_language;
 pub use splash::Splash;
 
 use wasm_bindgen::prelude::*;

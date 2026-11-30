@@ -20,7 +20,13 @@ export interface Account {
   mode: 'server' | 'user'
   /** Null: anonymous, bound to this browser. */
   username: string | null
+  /** An admin (they can act as other users). */
+  admin?: boolean
+  /** Set while an admin acts as this user: the admin's name. */
+  impersonatedBy?: string | null
 }
+
+const ADMIN_TOKEN_KEY = "nixontab.admin.token"
 
 export class VaultLocked extends Error {
   constructor() { super('the key is held by the user: unlock the vault first') }
@@ -46,7 +52,7 @@ export class Vault {
       token = a.token as string
       try { localStorage.setItem(TOKEN_KEY, token) } catch {}
     }
-    return new Vault(token!, { id: a.id, recipient: a.recipient, mode: a.mode, username: a.username ?? null })
+    return new Vault(token!, { id: a.id, recipient: a.recipient, mode: a.mode, username: a.username ?? null, admin: !!a.admin, impersonatedBy: a.impersonatedBy ?? null })
   }
 
   private async api(path: string, init: RequestInit = {}, what?: string): Promise<Response> {
@@ -203,8 +209,39 @@ export class Vault {
     localStorage.removeItem(TOKEN_KEY)
   }
 
+  // --- admin -------------------------------------------------------------------
+
+  async adminUsers(): Promise<unknown[]> {
+    return (await this.api("admin/users")).json()
+  }
+
+  /** Act as a user (a 1 h token; logged on both sides). Reload to use it. */
+  async impersonate(id: string): Promise<void> {
+    const a = await (await this.api("admin/impersonate", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id })
+    })).json()
+    localStorage.setItem(ADMIN_TOKEN_KEY, this.token)
+    localStorage.setItem(TOKEN_KEY, a.token)
+  }
+
+  /** Back to the admin's own account (reload to use it). */
+  stopImpersonating(): void {
+    const admin = localStorage.getItem(ADMIN_TOKEN_KEY)
+    if (admin) localStorage.setItem(TOKEN_KEY, admin)
+    localStorage.removeItem(ADMIN_TOKEN_KEY)
+  }
+
   async modules(): Promise<Record<string, unknown>> {
     return (await this.api('modules')).json()
+  }
+
+  /** Personality and user-scope directives (no secrets). */
+  async profile(): Promise<{ personality?: string; directives?: { id: string; text: string }[] }> {
+    return (await this.api("profile")).json()
+  }
+
+  async saveProfile(profile: unknown): Promise<void> {
+    await this.api("profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile) })
   }
 
   async saveModules(config: unknown): Promise<void> {

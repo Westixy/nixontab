@@ -13,11 +13,19 @@ export interface KeyActions {
   keep(on: boolean): Promise<KeyState>
 }
 
+export interface WhoActions {
+  login(username: string, password: string): Promise<void>
+  register(username: string, password: string): Promise<void>
+  guest(): Promise<void>
+}
+
 export interface SplashHandle {
   /** Show a resume's steps instead of a boot's. */
   resuming(): void
   /** The boot menu: resolves when the countdown ends or the user boots. */
   configure(opts: Prepared['menu'] & { seconds: number; ui: Interface }, actions: KeyActions): Promise<Settings & { remember: boolean; ui: Interface }>
+  /** Who is there, before the boot menu: "continue" or "settings" (the boot menu). */
+  who(opts: { username: string | null }, actions: WhoActions): Promise<'continue' | 'settings'>
   step(id: string): void
   log(bytes: Uint8Array): void
   done(): void
@@ -29,6 +37,8 @@ export interface Bridge {
   onEvent(cb: (kind: string, data: unknown) => void): () => void
 }
 export interface Shell {
+  /** "en" or "fr": the components' strings (before mounting them). */
+  setLanguage(lang: string): void
   Splash: new (parent: HTMLElement) => SplashHandle
   AgentView: new (parent: HTMLElement, bridge: Bridge) => AgentViewHandle
   /** The user interface (Bureau): see desk.ts for its bridge. */

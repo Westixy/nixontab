@@ -8,14 +8,14 @@
 - L22: TL;DR
 - L29: Technical documentation
   - L31: Mounting
-  - L46: Pages
-  - L63: Look
-- L69: Dependencies
-- L74: Known problems
-- L82: TODO
-- L88: Tests
-  - L90: Covered (ad-hoc Chromium)
-  - L101: Not covered
+  - L48: Pages
+  - L71: Look
+- L77: Dependencies
+- L82: Known problems
+- L89: TODO
+- L95: Tests
+  - L97: Covered (ad-hoc Chromium)
+  - L108: Not covered
 
 <!-- /index -->
 
@@ -41,10 +41,18 @@ behind the splash. `DeskView` (Leptos) gets a bridge (desk.ts):
 | `putSecret(name, value)` | the vault (encrypted to the user's key) |
 | `register / login / logout` | accounts.md; sign-in and sign-out save the machine and reload |
 | `githubStart / githubWait` | github.md (the code to type, then the outcome) |
-| `copy(text)`, `codeMode()`, `mountAssistant(el)` | clipboard; switch to the workbench (save, reload); the agent view in the panel |
+| `profile()`, `saveProfile()`, `saveSession()` | personality and directives (module-protocol.md) |
+| `setLanguage(lang)` | i18n.md: saves the session, reloads |
+| `copy(text)`, `codeMode()`, `mountAssistant(el)` | clipboard; switch to the workbench in place (same VM, no reload; ui-code.md); the agent view in the panel |
 
 ### Pages
 
+- **Assistant**: the personality (Baloo, Sobre, Mentor, Express) and the
+  directives by scope: session (this tab), user (saved, `/api/profile`),
+  orga (read-only, none yet). Saved, they are applied to the assistant and
+  written to `~/.session-config/`.
+- **Admin** (admins only): the users; "Configure" acts as one for an hour
+  (accounts.md), with a banner and "Return to my account".
 - **Accueil**: greeting, three cards (machine, modules ready/to complete,
   secrets and who holds the key), a "Pour bien démarrer" checklist (account,
   assistant key, a mailbox, GitHub), the spaces (open or enable).
@@ -74,9 +82,8 @@ assistant folds.
 ## Known problems
 
 - The spaces (Courrier, Compta, Sites) are placeholders.
-- Baloo is the existing agent view: its key is typed in the panel, not taken
-  from the vault's `llm/anthropic`, and it has no Baloo persona yet.
-- French only; the boot menu is English.
+- The assistant (page agent) gets the vault's `llm/anthropic` when the
+  Assistant module is on (a test setup; later a key per user/organisation).
 - Changing who holds the key is only in the boot menu.
 
 ## TODO
