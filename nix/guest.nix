@@ -10,7 +10,7 @@ let
   kwbox = "/usr/bin/kwbox"; # unkernel's tools, from its kw layer (static aarch64)
 in
 {
-  imports = [ ./guest-etc.nix ./persist.nix ];
+  imports = [ ./guest-etc.nix ./persist.nix ./secrets.nix ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
   system.stateVersion = "26.05";
@@ -27,6 +27,16 @@ in
   networking.useHostResolvConf = false; # isContainer's default; we have our own DNS
   networking.firewall.enable = false;
   networking.enableIPv6 = false; # unkernel's network has no IPv6
+
+  # The LLM endpoint: nixontabd answers it over the page's WISP connection
+  # and adds the user's key (server/src/llm.rs). The guest never holds it.
+  networking.hosts."192.0.2.80" = [ "llm.internal" ];
+  environment.variables = {
+    ANTHROPIC_BASE_URL = "http://llm.internal/anthropic";
+    ANTHROPIC_API_KEY = "added-by-nixontab";
+    OPENAI_BASE_URL = "http://llm.internal/openai/v1";
+    OPENAI_API_KEY = "added-by-nixontab";
+  };
 
   # ASLR entropy read from the NixOS kernel's config, not unkernel's: its
   # vm.mmap_rnd_bits=33 is out of range there and systemd-sysctl fails.

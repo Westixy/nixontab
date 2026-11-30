@@ -6,6 +6,9 @@ workbench around it and an AI agent that acts on the VM.
 The whole system is declared in Nix: one configuration, built into a static site.
 
 > Status: proof of concept. Works end to end in Chromium and headless under Bun; see *Status* below.
+>
+> **Functionalities, one page each (status, TL;DR, technical doc, dependencies, known
+> problems, TODO, test coverage): [doc/functionnalities/](doc/functionnalities/index.md).**
 
 ## What you get
 
@@ -32,6 +35,15 @@ The whole system is declared in Nix: one configuration, built into a static site
   remembered. `?boot=now` skips it, `?boot=menu` opens the settings at once.
 - **Boot splash** (Leptos): progress by boot stage, with the live console log blurred behind
   (click to bring it into focus).
+- **Two interfaces**: **user** (the "Bureau", in French: spaces, modules, account, Baloo the
+  assistant), the default; **code**, the workbench below.
+- **Accounts** (anonymous per browser, or a username and password; no SSO yet), and **secrets
+  in age**: a key per user, held by the server (encrypted to its own key) or by the user
+  (passkey on the device). Secrets reach the VM only when a declared program uses them
+  (`nixontab-secret`, git's credential helper); the LLM key and the SSH key never enter it
+  (`llm.internal`, an SSH agent in the page). Saved sessions are encrypted too.
+- **Modules**: a catalogue (assistant, mail, compta, websites) the user configures once;
+  the server will build their image from it.
 - **Workbench** ([monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api)):
   explorer on the VM's filesystem (`nixontab:/root`, read/write through exec in the guest),
   editor, terminals in the bottom panel (one real pty each, with resize), search.
@@ -90,7 +102,8 @@ node tests/agent-live.mjs result .secret.conf                 # agent vs. a real
 CHROMIUM=… PUPPETEER=… BASE_URL=http://127.0.0.1:8080/ node tests/ui-smoke.mjs result out/   # browser (HEADED=1: visible)
 ```
 
-`.secret*` files are git-ignored.
+`.secret*` files are git-ignored. Docs: `node tools/doc-index.mjs` regenerates the pages' line
+indexes (`--check` in CI).
 
 ## Status
 

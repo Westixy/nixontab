@@ -26,6 +26,7 @@
         cp ${./nix/guest.nix} $out/nix/guest.nix
         cp ${./nix/guest-etc.nix} $out/nix/guest-etc.nix
         cp ${./nix/persist.nix} $out/nix/persist.nix
+        cp ${./nix/secrets.nix} $out/nix/secrets.nix
         cat > $out/flake.nix <<'EOF'
         {
           description = "nixontab guest: this machine's configuration";

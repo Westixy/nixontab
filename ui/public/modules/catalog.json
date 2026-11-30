@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "assistant",
+      "name": "Assistant",
+      "icon": "assistant",
+      "summary": "Baloo, ton assistant : il lit ton courrier, met à jour tes sites et tient ta compta avec toi.",
+      "status": "available",
+      "fields": [
+        { "key": "engine", "label": "Moteur", "type": "select", "default": "claude",
+          "options": [ { "value": "claude", "label": "Claude (Anthropic)" }, { "value": "ironclaw", "label": "IronClaw (bientôt)" } ] },
+        { "key": "persona", "label": "Personnalité", "type": "select", "default": "baloo",
+          "options": [ { "value": "baloo", "label": "Baloo : détendu, efficace" }, { "value": "sobre", "label": "Sobre : factuel, sans fioritures" } ] },
+        { "key": "model", "label": "Modèle", "type": "text", "default": "claude-sonnet-5-5", "placeholder": "claude-sonnet-5-5" }
+      ],
+      "secrets": [
+        { "name": "llm/anthropic", "label": "Clé API Anthropic", "help": "console.anthropic.com → API keys. Elle reste chiffrée ; la machine ne la voit jamais." }
+      ]
+    },
+    {
+      "id": "mail",
+      "name": "Courrier",
+      "icon": "mail",
+      "summary": "Tes boîtes mail : Baloo les lit, trie et prépare tes réponses (avec himalaya).",
+      "status": "available",
+      "space": "courrier",
+      "instances": { "label": "Boîte", "add": "Ajouter une boîte", "idField": "id" },
+      "fields": [
+        { "key": "id", "label": "Nom court", "type": "text", "placeholder": "perso", "required": true, "pattern": "^[a-z0-9-]{1,32}$" },
+        { "key": "address", "label": "Adresse", "type": "email", "placeholder": "toi@exemple.ch", "required": true },
+        { "key": "imap", "label": "Serveur IMAP", "type": "text", "placeholder": "imap.exemple.ch:993" },
+        { "key": "smtp", "label": "Serveur SMTP", "type": "text", "placeholder": "smtp.exemple.ch:587" },
+        { "key": "login", "label": "Identifiant", "type": "text", "placeholder": "souvent l'adresse" }
+      ],
+      "secrets": [
+        { "name": "mail/{instance}", "label": "Mot de passe (d'application)", "help": "De préférence un mot de passe d'application, pas celui du compte." }
+      ]
+    },
+    {
+      "id": "compta",
+      "name": "Compta",
+      "icon": "compta",
+      "summary": "Ta compta Dolibarr : clients, temps, factures (QR-facture suisse), paiements, avec doli.",
+      "status": "available",
+      "space": "compta",
+      "fields": [
+        { "key": "url", "label": "Adresse de Dolibarr", "type": "url", "placeholder": "https://compta.exemple.ch", "required": true },
+        { "key": "user", "label": "Utilisateur API", "type": "text", "placeholder": "baloo" }
+      ],
+      "secrets": [
+        { "name": "compta/dolibarr", "label": "Clé API Dolibarr", "help": "Dolibarr → ton utilisateur → Clé API." }
+      ]
+    },
+    {
+      "id": "sites",
+      "name": "Sites web",
+      "icon": "sites",
+      "summary": "Tes sites : modifier, prévisualiser, publier sur GitHub, en FTP ou en SSH.",
+      "status": "available",
+      "space": "sites",
+      "instances": { "label": "Site", "add": "Ajouter un site", "idField": "id" },
+      "fields": [
+        { "key": "id", "label": "Nom court", "type": "text", "placeholder": "monsite", "required": true, "pattern": "^[a-z0-9-]{1,32}$" },
+        { "key": "publish", "label": "Publication", "type": "select", "default": "github",
+          "options": [ { "value": "github", "label": "GitHub (dépôt)" }, { "value": "ftp", "label": "FTP / FTPS" }, { "value": "ssh", "label": "SSH / rsync" } ] },
+        { "key": "source", "label": "Dépôt ou serveur", "type": "text", "placeholder": "github.com/moi/monsite ou ftp.hebergeur.ch" },
+        { "key": "path", "label": "Dossier distant", "type": "text", "placeholder": "/www" }
+      ],
+      "secrets": [
+        { "name": "ftp/{instance}", "label": "Mot de passe FTP", "help": "Seulement pour une publication FTP. GitHub : « Connecter GitHub » dans Compte ; SSH : ta clé SSH (Compte)." }
+      ]
+    }
+  ]
+}

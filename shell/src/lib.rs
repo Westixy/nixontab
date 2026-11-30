@@ -1,12 +1,15 @@
 //! nixontab UI components, in Leptos (CSR), mounted by the workbench page:
 //! - [`Splash`]: the boot splash over the live, blurred boot log;
-//! - [`AgentView`]: the agent chat, rendered in the VS Code sidebar.
+//! - [`AgentView`]: the agent chat (VS Code sidebar, or the Bureau's assistant panel);
+//! - [`DeskView`]: the user interface ("Bureau"): spaces, modules, account.
 
 mod agent;
+mod desk;
 mod ansi;
 mod splash;
 
 pub use agent::AgentView;
+pub use desk::DeskView;
 pub use splash::Splash;
 
 use wasm_bindgen::prelude::*;

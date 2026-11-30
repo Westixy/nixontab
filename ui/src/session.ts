@@ -8,8 +8,16 @@
 // changes in memory (nix/persist.nix), an idle machine does not write to it,
 // so the last snapshot taken when the tab was hidden usually still holds
 // when the tab is closed.
+//
+// The machine's memory holds whatever secrets its programs read: the file is
+// an age file, encrypted to the user's key (vault.ts). Resuming decrypts it
+// here, the server unwrapping only the header's file key (default mode).
+import type { Vault } from './vault'
 
 const DIR = 'nixontab'
+/** Each user's saved session in their own directory (set by prepareVm). */
+let owner = 'default'
+export function sessionOwner(id: string) { owner = id }
 const SNAP = 'session.snap'
 const META = 'session.json'
 
@@ -23,11 +31,15 @@ export interface SessionMeta {
   /** The data disk's size: given again unchanged (a size change grows it). */
   diskGiB?: number
   savedAt: number
+  /** The file's size (encrypted). */
   bytes: number
+  /** The age public key it is encrypted to (a new key: it cannot resume). */
+  recipient: string
 }
 
 async function dir(): Promise<FileSystemDirectoryHandle> {
-  return (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true })
+  const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true })
+  return root.getDirectoryHandle(owner, { create: true })
 }
 
 /** The saved session, if there is one (and its file is complete). */
@@ -42,9 +54,11 @@ export async function savedSession(): Promise<SessionMeta | null> {
   }
 }
 
-export async function loadSession(): Promise<Uint8Array> {
+/** The snapshot, decrypted (in memory: unkernel decodes it as one buffer). */
+export async function loadSession(vault: Vault): Promise<Uint8Array> {
   const file = await (await (await dir()).getFileHandle(SNAP)).getFile()
-  return new Uint8Array(await file.arrayBuffer())
+  const plain = await vault.decrypt(file.stream(), 'session snapshot')
+  return new Uint8Array(await new Response(plain).arrayBuffer())
 }
 
 /** Forget the saved session (a fresh boot, or one that did not resume). */
@@ -57,19 +71,20 @@ export async function dropSession(): Promise<void> {
 export async function saveSession(
   kernel: { snapshot(opts?: { dropCaches?: boolean }): Promise<unknown> },
   encode: (s: unknown) => Uint8Array,
-  meta: Omit<SessionMeta, 'savedAt' | 'bytes'>
+  vault: Vault,
+  meta: Omit<SessionMeta, 'savedAt' | 'bytes' | 'recipient'>
 ): Promise<SessionMeta> {
   // Drop the guest's file cache on the way: smaller, and it reads again what it needs.
   const bytes = encode(await kernel.snapshot({ dropCaches: true }))
   const d = await dir()
-  // Written aside, then moved over: a tab closed mid-write leaves the old one.
+  // Encrypted as it is written, aside, then moved over: a tab closed
+  // mid-write leaves the old one.
   const tmp = await d.getFileHandle(`${SNAP}.tmp`, { create: true })
-  const w = await tmp.createWritable()
-  await w.write(bytes as unknown as BufferSource)
-  await w.close()
+  await (await vault.encrypt(new Blob([bytes as BlobPart]).stream())).pipeTo(await tmp.createWritable())
   await d.removeEntry(META).catch(() => {})
   await (tmp as any).move(SNAP)
-  const full: SessionMeta = { ...meta, savedAt: Date.now(), bytes: bytes.length }
+  const size = (await (await d.getFileHandle(SNAP)).getFile()).size
+  const full: SessionMeta = { ...meta, savedAt: Date.now(), bytes: size, recipient: vault.account.recipient }
   const m = await (await d.getFileHandle(META, { create: true })).createWritable()
   await m.write(JSON.stringify(full))
   await m.close()

@@ -15,11 +15,20 @@ use std::time::Duration;
 use axum::extract::ws::{Message, WebSocket};
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::{SinkExt, StreamExt};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
+use crate::llm::{self, Grant};
 use crate::policy::Egress;
+
+/// What this WISP connection may reach besides the Internet: the guest's
+/// LLM endpoint (llm.rs), with the session's grant.
+#[derive(Clone)]
+pub struct Session {
+    pub egress: Arc<Egress>,
+    pub llm: Option<(Arc<Grant>, reqwest::Client)>,
+}
 
 const CONNECT: u8 = 0x01;
 const DATA: u8 = 0x02;
@@ -55,7 +64,7 @@ fn close(stream: u32, reason: u8) -> Message {
     frame(CLOSE, stream, &[reason])
 }
 
-pub async fn serve(socket: WebSocket, egress: Arc<Egress>) {
+pub async fn serve(socket: WebSocket, session: Session) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
 
@@ -93,7 +102,7 @@ pub async fn serve(socket: WebSocket, egress: Arc<Egress>) {
                 let host = String::from_utf8_lossy(&payload[3..]).into_owned();
                 let (data_tx, data_rx) = mpsc::unbounded_channel();
                 streams.insert(stream, data_tx);
-                tokio::spawn(run_stream(stream, host, port, data_rx, out_tx.clone(), egress.clone()));
+                tokio::spawn(run_stream(stream, host, port, data_rx, out_tx.clone(), session.clone()));
             }
             DATA => {
                 if let Some(tx) = streams.get(&stream) {
@@ -118,10 +127,25 @@ async fn run_stream(
     stream: u32,
     host: String,
     port: u16,
-    mut data_rx: mpsc::UnboundedReceiver<Bytes>,
+    data_rx: mpsc::UnboundedReceiver<Bytes>,
     out: mpsc::UnboundedSender<Message>,
-    egress: Arc<Egress>,
+    session: Session,
 ) {
+    // llm.internal: served here, over an in-memory pipe, never a socket.
+    if host == llm::LLM_ADDR {
+        match (&session.llm, port) {
+            (Some((grant, client)), 80) => {
+                let (ours, theirs) = tokio::io::duplex(64 * 1024);
+                tokio::spawn(llm::serve(theirs, grant.clone(), client.clone()));
+                pump(stream, ours, data_rx, out).await;
+            }
+            _ => {
+                let _ = out.send(close(stream, BLOCKED));
+            }
+        }
+        return;
+    }
+    let egress = &session.egress;
     if !egress.port_allowed(port) {
         tracing::info!(stream, %host, port, "wisp: blocked port");
         let _ = out.send(close(stream, BLOCKED));
@@ -158,7 +182,15 @@ async fn run_stream(
     };
     let _ = tcp.set_nodelay(true);
     tracing::debug!(stream, %host, port, "wisp: connected");
-    let (mut rd, mut wr) = tcp.into_split();
+    pump(stream, tcp, data_rx, out).await;
+}
+
+/// Relay a connected stream and the client's WISP stream, both ways.
+async fn pump<S>(stream: u32, io: S, mut data_rx: mpsc::UnboundedReceiver<Bytes>, out: mpsc::UnboundedSender<Message>)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let (mut rd, mut wr) = tokio::io::split(io);
 
     // remote → client
     let out_rd = out.clone();

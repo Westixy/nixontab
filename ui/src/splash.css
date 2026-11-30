@@ -112,3 +112,19 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); o
 #splash .menu button.entry.selected .os { color: var(--fg); }
 #splash .menu .entry:not(.selected)::before { visibility: hidden; }
 #splash .menu .entry:not(.selected) .machine { color: var(--dim); }
+/* the user's key: locked bar, who holds it, a new key shown once */
+#splash .unlock { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px;
+                  border: 1px solid #d2992266; background: #d299220d; }
+#splash .unlock .what { color: #d29922; white-space: nowrap; }
+#splash .unlock input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border-radius: 6px;
+                        border: 1px solid var(--line); background: #0b0e14; color: var(--fg); }
+#splash .unlock input:focus { outline: none; border-color: var(--accent); }
+#splash .menu button.entry.locked .machine { color: #d29922; }
+#splash .keybox { display: grid; gap: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid #3fb95066; background: #3fb9500d; }
+#splash .keybox p { margin: 0; color: var(--fg); font-size: 12px; }
+#splash .keybox textarea { font: inherit; font-size: 11px; resize: none; padding: 6px 8px; border-radius: 6px;
+                           border: 1px solid var(--line); background: #0b0e14; color: var(--accent); }
+#splash .keybox .row { justify-content: flex-start; }
+#splash .menu a.button { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 6px; text-decoration: none;
+                         border: 1px solid #5277c3; background: #5277c333; color: var(--fg); }
+#splash .menu button[hidden] { display: none; }

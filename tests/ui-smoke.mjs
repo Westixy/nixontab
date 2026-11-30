@@ -35,7 +35,7 @@ const server = http.createServer((req, res) => {
 }).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
 const base = process.env.BASE_URL ?? `http://127.0.0.1:${server.address().port}/`;
-const url = base;
+const url = `${base}?ui=code`; // the workbench (the default interface is the Bureau)
 const headed = !!process.env.HEADED;
 
 const t0 = Date.now();

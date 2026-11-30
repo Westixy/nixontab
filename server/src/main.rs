@@ -3,19 +3,24 @@
 //! - `/`              the static site (workbench, unkernel, guest image), cross-origin isolated
 //! - `/wisp/`         WISP relay: the VM's TCP connections, over a WebSocket
 //! - `/llm-relay/…`   same-origin relay for LLM endpoints without CORS
+//! - `/api/…`         the page's (anonymous, for now) user and their secrets, in age
+//! - `llm.internal`   in the guest, over WISP: an LLM endpoint with the user's key
 //!
-//! Later: auth, per-user configs and builds, secrets, binary cache.
+//! Later: accounts, per-user configs and builds, binary cache.
 
+mod api;
+mod github;
+mod llm;
 mod policy;
 mod relay;
+mod secrets;
 mod wisp;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::Router;
-use axum::extract::{State, WebSocketUpgrade};
+use axum::extract::{Query, State, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::{any, get};
 use clap::Parser;
@@ -42,12 +47,25 @@ struct Args {
     /// Let the VM reach private, loopback and link-local addresses (dev only).
     #[arg(long, env = "NIXONTAB_WISP_ALLOW_PRIVATE")]
     wisp_allow_private: bool,
+
+    /// An OAuth App's client id (device flow enabled): "Connect GitHub".
+    #[arg(long, env = "NIXONTAB_GITHUB_CLIENT_ID")]
+    github_client_id: Option<String>,
+
+    /// Where users and their secrets are kept, and the server's age key.
+    #[arg(long, env = "NIXONTAB_STATE", default_value = "nixontab-state")]
+    state: PathBuf,
 }
 
 #[derive(Clone)]
 pub struct AppState {
     pub egress: Arc<policy::Egress>,
     pub relay: Arc<relay::Relay>,
+    pub store: Arc<secrets::Store>,
+    pub grants: Arc<llm::Grants>,
+    pub github: Arc<github::Flows>,
+    pub github_client_id: Option<String>,
+    pub http: reqwest::Client,
 }
 
 #[tokio::main]
@@ -60,9 +78,14 @@ async fn main() {
     let state = AppState {
         egress: Arc::new(policy::Egress { allow_private: args.wisp_allow_private }),
         relay: Arc::new(relay::Relay::new(args.relay_hosts.clone())),
+        grants: Arc::default(),
+        github: Arc::default(),
+        github_client_id: args.github_client_id.clone(),
+        http: reqwest::Client::builder().build().expect("http client"),
+        store: Arc::new(secrets::Store::open(&args.state).unwrap_or_else(|e| panic!("state {}: {e}", args.state.display()))),
     };
 
-    let app = Router::new()
+    let app = api::router()
         .route("/wisp/", get(wisp_upgrade))
         .route("/llm-relay/{host}/{*path}", any(relay::handle))
         .with_state(state)
@@ -95,6 +118,13 @@ async fn main() {
         .expect("serve");
 }
 
-async fn wisp_upgrade(State(state): State<AppState>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| wisp::serve(socket, state.egress))
+/// The page's WISP connection; `?grant=` (POST /api/llm/grant) opens llm.internal to it.
+async fn wisp_upgrade(
+    State(state): State<AppState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let llm = query.get("grant").and_then(|g| state.grants.get(g)).map(|g| (g, state.http.clone()));
+    let session = wisp::Session { egress: state.egress.clone(), llm };
+    ws.on_upgrade(move |socket| wisp::serve(socket, session))
 }

@@ -53,12 +53,13 @@
     "@codingame/monaco-vscode-working-copy-service-override": "39.0.4",
     "@codingame/monaco-vscode-workspace-trust-service-override": "39.0.4",
     "@codingame/monaco-vscode-yaml-default-extension": "39.0.4",
+    "age-encryption": "^0.3.1",
     "monaco-editor": "npm:@codingame/monaco-vscode-editor-api@39.0.4",
     "vscode": "npm:@codingame/monaco-vscode-extension-api@39.0.4"
   },
   "devDependencies": {
-    "vite": "8.3.8",
+    "@codingame/esbuild-import-meta-url-plugin": "^1.0.3",
     "typescript": "~5.9.3",
-    "@codingame/esbuild-import-meta-url-plugin": "^1.0.3"
+    "vite": "8.3.8"
   }
 }

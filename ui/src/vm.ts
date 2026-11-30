@@ -1,4 +1,6 @@
-import { ago, autoSave, dropSession, loadSession, saveSession, savedSession, type SessionMeta } from './session'
+import { ago, autoSave, dropSession, loadSession, saveSession, savedSession, sessionOwner, type SessionMeta } from './session'
+import { Vault } from './vault'
+import { SshAgent } from './sshagent'
 
 // The VM: unkernel (Linux compiled to WebAssembly) running the NixOS image,
 // in a worker, loaded at runtime (not bundled) from /vendor/unkernel.
@@ -45,6 +47,8 @@ export interface Vm {
   persistence: 'opfs' | 'memory'
   /** It resumed a saved session (no boot). */
   resumed: boolean
+  /** The SSH agent the guest uses (its key never enters the VM). */
+  ssh: SshAgent
   /** Save the session now (it is also saved whenever the tab is hidden); null: not kept here. */
   save(): Promise<SessionMeta | null>
   /** A login shell on a fresh pty, as the user. */
@@ -67,7 +71,7 @@ const PATH = [
   '/run/wrappers/bin', `${HOME}/.nix-profile/bin`, `/etc/profiles/per-user/${USER}/bin`,
   '/nix/var/nix/profiles/default/bin', '/run/current-system/sw/bin'
 ].join(':')
-export const AS_USER = { user: USER, env: { PATH } } as const
+export const AS_USER = { user: USER, env: { PATH, SSH_AUTH_SOCK: '/run/nixontab-ssh/agent.sock' } } as const
 export const AS_ROOT = { user: 'root', env: { PATH } } as const
 const DISK_LOCK = 'nixontab-kwdata'
 const SETTINGS_KEY = 'nixontab.vm.settings'
@@ -103,10 +107,15 @@ export interface Prepared {
   unkernelVersion?: string
   /** A saved session this machine can resume. */
   session: SessionMeta | null
+  /** The user's secrets and key (the saved session is encrypted to it). */
+  vault: Vault
   /** The data disk can be kept here: OPFS works and no other tab has it. */
   canKeep: boolean
   /** What the boot menu offers (Splash.configure()). */
-  menu: { cpus: Knob; memoryMiB: Knob; diskGiB?: Knob; keep: boolean; keepBlocked?: string; remember: boolean; label: string; resume?: string }
+  menu: {
+    cpus: Knob; memoryMiB: Knob; diskGiB?: Knob; keep: boolean; keepBlocked?: string; remember: boolean; label: string; resume?: string
+    vault: ReturnType<Vault['state']> & { resumable: boolean }
+  }
 }
 
 /**
@@ -118,9 +127,10 @@ export interface Prepared {
  */
 export async function prepareVm(): Promise<Prepared> {
   const url = new URL('vendor/unkernel/dist/web.mjs', document.baseURI).href
-  const [unkernel, manifest] = await Promise.all([
+  const [unkernel, manifest, vault] = await Promise.all([
     import(/* @vite-ignore */ url),
-    fetch('guest/manifest.json').then((r) => r.json()).catch(() => null)
+    fetch('guest/manifest.json').then((r) => r.json()).catch(() => null),
+    Vault.open()
   ])
   const support = await unkernel.checkSupport()
   if (!support.ok) throw new Error(`this browser cannot run unkernel: ${support.problems.join(', ')}`)
@@ -142,9 +152,10 @@ export async function prepareVm(): Promise<Prepared> {
       : '4 GiB at most (wasm32 kernel)'
   }
 
-  // The data disk: one tab at a time (a Web Lock, held for the page's life),
-  // in OPFS (not in a private window, for one).
-  const locked = await holdLock(DISK_LOCK)
+  // The data disk: each user's own, one tab at a time (a Web Lock, held for
+  // the page's life), in OPFS (not in a private window, for one).
+  sessionOwner(vault.account.id)
+  const locked = await holdLock(`${DISK_LOCK}-${vault.account.id}`)
   const opfs = unkernel.opfsBlocker() == null && await unkernel.opfsAvailable().catch(() => false)
   const canKeep = locked && opfs
   const keepBlocked = !locked ? 'nixontab is open in another tab, which keeps the changes: this one is a throwaway copy'
@@ -153,7 +164,7 @@ export async function prepareVm(): Promise<Prepared> {
   let diskGiB: Knob | undefined
   if (canKeep) {
     const [info, est] = await Promise.all([
-      unkernel.dataDiskInfo({ backend: 'opfs', bytes: true }).catch(() => null),
+      unkernel.dataDiskInfo({ backend: 'opfs', bytes: true, name: `kwdata-${vault.account.id.slice(0, 16)}` }).catch(() => null),
       navigator.storage?.estimate?.().catch(() => null)
     ])
     const size = info?.exists && info.size ? info.size / GiB : 0
@@ -183,8 +194,10 @@ export async function prepareVm(): Promise<Prepared> {
   // A saved session resumes only on the same image and unkernel, with the
   // data disk it was saved with (here, and not in use by another tab).
   let session = canKeep ? await savedSession() : null
-  if (session && (session.image !== manifest?.image || session.unkernel !== manifest?.unkernel)) {
-    console.info('the saved session is from another image or unkernel: dropped')
+  // (One saved while the key is locked is kept: the boot menu asks for the key.)
+  if (session && (session.image !== manifest?.image || session.unkernel !== manifest?.unkernel
+    || session.recipient !== vault.account.recipient)) {
+    console.info('the saved session is from another image, unkernel or key: dropped')
     await dropSession()
     session = null
   }
@@ -196,12 +209,14 @@ export async function prepareVm(): Promise<Prepared> {
     image: manifest?.image,
     unkernelVersion: manifest?.unkernel,
     session,
+    vault,
     menu: {
       cpus, memoryMiB, diskGiB, keepBlocked,
       keep: canKeep && (saved?.keep ?? true),
       remember: saved != null,
       label: `NixOS${version ? ` ${version}` : ''} · aarch64`,
-      resume: session ? `saved ${ago(session.savedAt)} · ${session.cpus} CPUs · ${fmtMem(session.memoryMiB)}` : undefined
+      resume: session ? `saved ${ago(session.savedAt)} · ${session.cpus} CPUs · ${fmtMem(session.memoryMiB)}` : undefined,
+      vault: { ...vault.state(), resumable: session != null }
     }
   }
 }
@@ -235,14 +250,16 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
   const persistence = settings.keep && prepared.canKeep ? 'opfs' : 'memory'
   if (persistence === 'opfs' && settings.reset) {
     hooks.onStep?.('emulator')
-    await unkernel.resetDataDisk({ backend: 'opfs' }) // the next open starts again from the template
+    await unkernel.resetDataDisk({ backend: 'opfs', name: diskName(prepared) }) // the next open starts again from the template
   }
-  const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`
+  // The VM's network; its grant opens llm.internal (the user's LLM keys, added by nixontabd).
+  const grant = await prepared.vault.llmGrant().catch((e) => { console.warn('no LLM endpoint for the guest:', e); return null })
+  const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/${grant ? `?grant=${grant}` : ''}`
   // The devices: the same for a boot and a resume (a restore needs the ones it was saved with).
   const devices = {
     distro: new URL('guest/nixos.erofs', document.baseURI).href,
     disks: [persistence === 'opfs'
-      ? { kind: 'data', template: 'bundled', backend: 'opfs', ...(settings.diskGiB ? { size: settings.diskGiB * GiB } : {}) }
+      ? { kind: 'data', template: 'bundled', backend: 'opfs', name: diskName(prepared), ...(settings.diskGiB ? { size: settings.diskGiB * GiB } : {}) }
       : { kind: 'data', template: 'bundled', mode: 'snapshot', snapshotLimit: -1 }], // throwaway: from the template
     net: { kind: 'net', backend: { kind: 'wisp', servers: wisp } },
     onDiskError: (i: number, e: unknown) => console.error(`disk ${i}:`, e)
@@ -252,7 +269,7 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
   if (session) {
     try {
       hooks.onStep?.('session')
-      const restore = unkernel.decodeSnapshot(await loadSession())
+      const restore = unkernel.decodeSnapshot(await loadSession(prepared.vault))
       hooks.onStep?.('restore')
       restored = await unkernel.createKernel({ worker: true, transferRestore: true, restore, ...devices })
     } catch (e) {
@@ -274,6 +291,10 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
       ...devices
     })
   ;(window as any).kernel = kernel // handy from devtools
+
+  serveSecrets(kernel, prepared.vault)
+  const ssh = new SshAgent(prepared.vault)
+  if ((kernel as any).vsock) ssh.serve((kernel as any).vsock)
 
   // Console output: keep the tail for late subscribers.
   let history = new Uint8Array(0)
@@ -329,7 +350,7 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
 
   // A kept session is saved whenever the tab is hidden, once the machine is up.
   const saver = persistence === 'opfs'
-    ? autoSave(() => saveSession(kernel, unkernel.encodeSnapshot, {
+    ? autoSave(() => saveSession(kernel, unkernel.encodeSnapshot, prepared.vault, {
         image: prepared.image ?? '', unkernel: prepared.unkernelVersion ?? '',
         cpus: settings.cpus, memoryMiB: settings.memoryMiB, diskGiB: settings.diskGiB
       }), booted)
@@ -342,6 +363,7 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
     booted,
     persistence,
     resumed,
+    ssh,
     save: () => saver?.save() ?? Promise.resolve(null),
     openPty: ({ cols, rows, cwd = HOME }) => kernel.spawn(BASH, ['-l'], { ...AS_USER, cols, rows, cwd }),
     exec
@@ -357,4 +379,37 @@ function holdLock(name: string): Promise<boolean> {
       return lock ? new Promise(() => {}) : undefined
     })
   })
+}
+
+/** The guest's secrets (nix/secrets.nix): nixontab-secretd asks here, over vsock. */
+const SECRETS_PORT = 6420
+function serveSecrets(kernel: Kernel, vault: Vault) {
+  const vsock = (kernel as any).vsock
+  if (!vsock) return console.warn('no vsock: the guest gets no secrets')
+  vsock.listen(SECRETS_PORT, async (conn: { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array | string>; close(): void }) => {
+    const w = conn.writable.getWriter()
+    try {
+      const r = conn.readable.getReader()
+      let text = ''
+      while (!text.includes('\n')) {
+        const { value, done } = await r.read()
+        if (done) break
+        text += new TextDecoder().decode(value)
+      }
+      const { name, program } = JSON.parse(text)
+      const value = await vault.reveal(String(name), `guest ${String(program).slice(0, 160)}`)
+      let bin = ''
+      for (const b of value) bin += String.fromCharCode(b)
+      await w.write(JSON.stringify({ value: btoa(bin) }) + '\n')
+    } catch (e) {
+      await w.write(JSON.stringify({ error: (e as Error)?.message ?? String(e) }) + '\n').catch(() => {})
+    } finally {
+      await w.close().catch(() => {})
+    }
+  })
+}
+
+/** Each user's data disk in OPFS. */
+function diskName(prepared: Prepared): string {
+  return `kwdata-${prepared.vault.account.id.slice(0, 16)}`
 }

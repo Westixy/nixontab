@@ -9,13 +9,28 @@ description = "nixontab server: static site, WISP relay for the VM's network, LL
 axum = { version = "0.8.9", features = ["ws"] }
 tower-http = { version = "0.7.1", features = ["fs", "trace", "set-header"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "signal"] }
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "form", "json"] }
 clap = { version = "=4.6.7", features = ["derive", "env"] }
 futures-util = "0.3.34"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 bytes = "1"
 ipnet = "2"
+age = "0.12.1"
+age-core = "0.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+hex = "0.4.3"
+rand = "0.10.4"
+base64 = "0.23.1"
+hyper = { version = "1.13.0", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+http-body-util = "0.1.5"
+argon2 = "0.6.0"
 
 [profile.release]
 lto = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

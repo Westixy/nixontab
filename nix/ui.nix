@@ -8,7 +8,7 @@ buildNpmPackage {
     src = ../ui;
     filter = path: type: !(builtins.elem (baseNameOf path) [ "node_modules" "dist" ]);
   };
-  npmDepsHash = "sha256-Vsih00z0BrMaB4bL5ByvyZIqayX7jjZ/27wzjVf+Q4Y=";
+  npmDepsHash = "sha256-iUCfS3zhzcpPwwOk/jevoGhkKGuKub9aZ7uoK/rbuyA=";
   npmFlags = [ "--ignore-scripts" ];
   npmBuildScript = "build";
   installPhase = ''

@@ -5,8 +5,10 @@
 //!
 //! Before the boot, a boot menu (`configure()`), like a boot loader's: a
 //! short countdown, then the machine starts as configured; any key (or
-//! "Configure") stops it and shows the machine's knobs (CPUs, memory) and
-//! its disk (size, keep the changes or not, start over from the image).
+//! "Configure") stops it and shows the machine's knobs (CPUs, memory), its
+//! disk (size, keep the changes or not, start over from the image) and who
+//! holds the user's age key (the server, or the user: then it is unlocked
+//! here, from text, a file or a passkey of this device).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,6 +18,7 @@ use leptos::ev;
 use leptos::mount::mount_to;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use crate::ansi::Cleaner;
@@ -50,7 +53,7 @@ const LOG_MAX: usize = 200_000;
 const STALL_MS: f64 = 90_000.0;
 const PREF_KEY: &str = "nixontab.splash.clear";
 
-const SNOWFLAKE: &str = r##"<svg viewBox="-50 -50 100 100" aria-hidden="true"><g stroke="#7ebae4" stroke-width="9" stroke-linecap="round" fill="none"><path id="arm" d="M0 -8 L0 -40 M0 -26 L-10 -36 M0 -26 L10 -36"/><use href="#arm" transform="rotate(60)" stroke="#5277c3"/><use href="#arm" transform="rotate(120)"/><use href="#arm" transform="rotate(180)" stroke="#5277c3"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)" stroke="#5277c3"/></g></svg>"##;
+pub(crate) const SNOWFLAKE: &str = r##"<svg viewBox="-50 -50 100 100" aria-hidden="true"><g stroke="#7ebae4" stroke-width="9" stroke-linecap="round" fill="none"><path id="arm" d="M0 -8 L0 -40 M0 -26 L-10 -36 M0 -26 L10 -36"/><use href="#arm" transform="rotate(60)" stroke="#5277c3"/><use href="#arm" transform="rotate(120)"/><use href="#arm" transform="rotate(180)" stroke="#5277c3"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)" stroke="#5277c3"/></g></svg>"##;
 
 #[derive(Clone, Copy)]
 struct Model {
@@ -72,6 +75,29 @@ struct Model {
     menu: RwSignal<Option<Menu>>,
     /// Ends the boot menu (boot with its settings); set by `configure()`.
     on_boot: StoredValue<Option<Rc<dyn Fn()>>, LocalStorage>,
+    /// What the Key section asks the page to do (an object of async functions).
+    actions: StoredValue<Option<JsValue>, LocalStorage>,
+}
+
+/// The user's age key, as the page tells it (each action gives it again).
+#[derive(Clone, Default, Deserialize)]
+struct KeyState {
+    /// "server" or "user": who holds the key.
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    locked: bool,
+    /// Kept on this device behind a passkey.
+    #[serde(default)]
+    kept: bool,
+    #[serde(default)]
+    passkeys: bool,
+    /// The saved session can be decrypted with the current key.
+    #[serde(default)]
+    resumable: bool,
+    /// A key just made: shown once.
+    #[serde(default)]
+    key: Option<String>,
 }
 
 /// One of the machine's settings, as JS computed it for this device.
@@ -114,6 +140,12 @@ struct BootOptions {
     /// Why the changes cannot be kept here, if they cannot.
     #[serde(rename = "keepBlocked", default)]
     keep_blocked: Option<String>,
+    /// The user's key.
+    #[serde(default)]
+    vault: KeyState,
+    /// The interface after the boot: "user" (the Bureau) or "code" (the workbench).
+    #[serde(default)]
+    ui: String,
 }
 
 #[derive(Serialize)]
@@ -128,6 +160,7 @@ struct BootChoice {
     reset: bool,
     /// Resume the saved session instead of booting.
     resume: bool,
+    ui: String,
     remember: bool,
 }
 
@@ -147,12 +180,24 @@ struct Menu {
     paused: RwSignal<bool>,
     /// Seconds left on the countdown.
     left: RwSignal<f64>,
+    key: RwSignal<KeyState>,
+    /// A key just made, until the user dismisses it.
+    key_shown: RwSignal<Option<String>>,
+    key_msg: RwSignal<String>,
+    key_busy: RwSignal<bool>,
+    unlock_text: RwSignal<String>,
+    ui: RwSignal<String>,
 }
 
 impl Menu {
     /// The saved session's entry is chosen.
     fn resuming(&self) -> bool {
         self.opts.resume.is_some() && self.entry.get_untracked() == 0
+    }
+
+    /// The saved session can resume now (its key is here).
+    fn can_resume(&self) -> bool {
+        self.key.with_untracked(|k| k.resumable && !k.locked)
     }
 
     /// Open the settings: they are the boot's (a session resumes as it was).
@@ -238,6 +283,7 @@ impl Splash {
             last_change: RwSignal::new(now_ms()),
             menu: RwSignal::new(None),
             on_boot: StoredValue::new_local(None),
+            actions: StoredValue::new_local(None),
         };
         let handle = mount_to(parent, move || view_splash(model).into_any());
         let ticker = set_interval_with_handle(
@@ -263,9 +309,12 @@ impl Splash {
     /// Show the boot menu (see `BootOptions`). Resolves to
     /// `{ cpus, memoryMiB, remember }` when the countdown ends, or when the
     /// user boots (Enter, or the button).
-    pub fn configure(&self, opts: JsValue) -> Result<js_sys::Promise, JsValue> {
+    pub fn configure(&self, opts: JsValue, actions: JsValue) -> Result<js_sys::Promise, JsValue> {
         let opts: BootOptions = serde_wasm_bindgen::from_value(opts)?;
         let model = self.model;
+        model.actions.set_value(Some(actions));
+        // A saved session whose key is locked: no countdown, it waits for the key.
+        let waits_for_key = opts.resume.is_some() && opts.vault.locked;
         let menu = Menu {
             cpus: RwSignal::new(opts.cpus.value),
             memory_mib: RwSignal::new(opts.memory_mib.value),
@@ -275,8 +324,14 @@ impl Splash {
             remember: RwSignal::new(opts.remember),
             editing: RwSignal::new(opts.seconds <= 0.0),
             entry: RwSignal::new(0),
-            paused: RwSignal::new(false),
+            paused: RwSignal::new(waits_for_key),
             left: RwSignal::new(opts.seconds),
+            key: RwSignal::new(opts.vault.clone()),
+            key_shown: RwSignal::new(None),
+            key_msg: RwSignal::new(String::new()),
+            key_busy: RwSignal::new(false),
+            unlock_text: RwSignal::new(String::new()),
+            ui: RwSignal::new(if opts.ui == "code" { "code".into() } else { "user".into() }),
             opts,
         };
         let resolver: Rc<RefCell<Option<js_sys::Function>>> = Rc::default();
@@ -291,6 +346,10 @@ impl Splash {
         let finish: Rc<dyn Fn()> = {
             let (menu, cleanup) = (menu.clone(), cleanup.clone());
             Rc::new(move || {
+                if menu.resuming() && !menu.can_resume() {
+                    menu.key_msg.set("Unlock your key to resume, or choose a fresh boot.".into());
+                    return;
+                }
                 let Some(resolve) = resolver.borrow_mut().take() else { return };
                 for f in cleanup.borrow_mut().drain(..) {
                     f();
@@ -302,6 +361,7 @@ impl Splash {
                     keep: menu.keep.get_untracked(),
                     reset: menu.keep.get_untracked() && menu.reset.get_untracked(),
                     resume: menu.resuming(),
+                    ui: menu.ui.get_untracked(),
                     remember: menu.remember.get_untracked(),
                 };
                 model.menu.set(None);
@@ -333,6 +393,11 @@ impl Splash {
             let (menu, finish) = (menu.clone(), finish.clone());
             window_event_listener(ev::keydown, move |e| {
                 let key = e.key();
+                // Typing in a field (the key to unlock) is not "any key".
+                let in_field = e.target().is_some_and(|t| t.dyn_ref::<web_sys::HtmlInputElement>().is_some() || t.dyn_ref::<web_sys::HtmlTextAreaElement>().is_some());
+                if in_field && key != "Enter" {
+                    return;
+                }
                 if key == "Enter" {
                     e.prevent_default();
                     finish();
@@ -454,10 +519,16 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
     let boot_index = usize::from(has_resume);
     let resume_entry = menu.opts.resume.clone().map(|detail| {
         let choose = choose.clone();
+        let key = menu.key;
         view! {
-            <button type="button" class="entry" class:selected=move || entry.get() == 0 on:click=choose(0)>
+            <button type="button" class="entry" class:selected=move || entry.get() == 0 on:click=choose(0)
+                class:locked=move || key.with(|k| k.locked || !k.resumable)>
                 <span class="os">"Resume my session"</span>
-                <b class="machine">{detail}</b>
+                <b class="machine">{move || key.with(|k| {
+                    if !k.resumable { "saved with another key: cannot resume".to_string() }
+                    else if k.locked { format!("{detail} · locked: your key") }
+                    else { detail.clone() }
+                })}</b>
             </button>
         }
     });
@@ -512,11 +583,15 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
         move || {
             view! {
                 <div class="settings">
+                    <h2>"Interface"</h2>
+                    {view_interface(menu.ui)}
                     <h2>"Machine"</h2>
                     {knob("CPUs", menu.opts.cpus.clone(), menu.cpus, fmt_cpus, Signal::from(false))}
                     {knob("Memory", menu.opts.memory_mib.clone(), menu.memory_mib, fmt_memory, Signal::from(false))}
                     <h2>"Disk"</h2>
                     {view_disk(menu.clone(), knob)}
+                    <h2>"Key"</h2>
+                    {view_key(m, menu.clone())}
                     <label class="remember">
                         <input type="checkbox" prop:checked=move || menu.remember.get()
                             on:change=move |e| menu.remember.set(event_target_checked(&e))/>
@@ -536,6 +611,7 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
                     <b class="machine">{summary}</b>
                 </button>
             </div>
+            {view_unlock(m, menu.clone())}
             <Show when=move || editing.get() fallback=move || view! {
                 <div class="countdown"><i style=countdown.clone()></i></div>
             }>
@@ -562,6 +638,159 @@ fn view_menu(m: Model, menu: Menu) -> impl IntoView {
                 </button>
             </div>
         </div>
+    }
+}
+
+/// The interface after the boot: the Bureau (user) or the workbench (code).
+fn view_interface(ui: RwSignal<String>) -> impl IntoView {
+    view! {
+        <div class="mode" role="radiogroup" aria-label="Interface">
+            <button type="button" role="radio" class:on=move || ui.get() == "user"
+                aria-checked=move || (ui.get() == "user").to_string() on:click=move |_| ui.set("user".into())>
+                <b>"User"</b><span>"your spaces, modules and assistant"</span>
+            </button>
+            <button type="button" role="radio" class:on=move || ui.get() == "code"
+                aria-checked=move || (ui.get() == "code").to_string() on:click=move |_| ui.set("code".into())>
+                <b>"Code"</b><span>"terminals, files, editor (VS Code)"</span>
+            </button>
+        </div>
+    }
+}
+
+fn err_text(v: JsValue) -> String {
+    js_sys::Reflect::get(&v, &"message".into())
+        .ok()
+        .and_then(|m| m.as_string())
+        .or_else(|| v.as_string())
+        .unwrap_or_else(|| "failed".into())
+}
+
+/// Run one of the page's key actions; its answer is the key's new state.
+fn key_action(m: Model, menu: Menu, name: &'static str, arg: JsValue) {
+    menu.key_busy.set(true);
+    menu.key_msg.set(String::new());
+    leptos::task::spawn_local(async move {
+        let result = async {
+            let actions = m.actions.with_value(|a| a.clone()).ok_or("no key actions")?;
+            let f: js_sys::Function = js_sys::Reflect::get(&actions, &name.into())
+                .map_err(err_text)?
+                .dyn_into()
+                .map_err(|_| format!("no key action {name}"))?;
+            let p: js_sys::Promise = f.call1(&actions, &arg).map_err(err_text)?.dyn_into().map_err(|_| "not a promise".to_string())?;
+            let v = wasm_bindgen_futures::JsFuture::from(p).await.map_err(err_text)?;
+            serde_wasm_bindgen::from_value::<KeyState>(v).map_err(|e| e.to_string())
+        }
+        .await;
+        menu.key_busy.set(false);
+        match result {
+            Ok(state) => {
+                if let Some(k) = state.key.clone() {
+                    menu.key_shown.set(Some(k));
+                }
+                if !state.locked {
+                    menu.unlock_text.set(String::new());
+                }
+                menu.key.set(state);
+            }
+            Err(e) => menu.key_msg.set(e),
+        }
+    });
+}
+
+/// The bar shown while the user's key is needed and not here.
+fn view_unlock(m: Model, menu: Menu) -> impl IntoView {
+    let key = menu.key;
+    let text = menu.unlock_text;
+    let busy = menu.key_busy;
+    let msg = menu.key_msg;
+    let unlock = {
+        let menu = menu.clone();
+        move || key_action(m, menu.clone(), "unlock", JsValue::from_str(&text.get_untracked()))
+    };
+    let on_key = {
+        let unlock = unlock.clone();
+        move |e: web_sys::KeyboardEvent| {
+            if e.key() == "Enter" {
+                e.prevent_default();
+                e.stop_propagation();
+                unlock();
+            }
+        }
+    };
+    let passkey = {
+        let menu = menu.clone();
+        move |_| key_action(m, menu.clone(), "unlockPasskey", JsValue::UNDEFINED)
+    };
+    let file = {
+        let menu = menu.clone();
+        move |_| key_action(m, menu.clone(), "unlockFile", JsValue::UNDEFINED)
+    };
+    view! {
+        <Show when=move || key.with(|k| k.locked)>
+            <div class="unlock">
+                <span class="what">"Your key"</span>
+                <input type="password" autocomplete="off" spellcheck="false" placeholder="AGE-SECRET-KEY-1…"
+                    prop:value=move || text.get() on:input=move |e| text.set(event_target_value(&e)) on:keydown=on_key.clone()/>
+                <button type="button" class="primary" disabled=move || busy.get() on:click={ let unlock = unlock.clone(); move |_| unlock() }>"Unlock"</button>
+                <button type="button" class="ghost" disabled=move || busy.get() on:click=file.clone()>"File…"</button>
+                <button type="button" class="ghost" hidden=move || key.with(|k| !k.kept)
+                    disabled=move || busy.get() on:click=passkey.clone()>"Passkey"</button>
+            </div>
+        </Show>
+        <Show when=move || !msg.get().is_empty()>
+            <p class="note">{move || msg.get()}</p>
+        </Show>
+    }
+}
+
+/// Who holds the user's age key: the server (default) or the user.
+fn view_key(m: Model, menu: Menu) -> impl IntoView {
+    let key = menu.key;
+    let busy = menu.key_busy;
+    let shown = menu.key_shown;
+    let to_server = {
+        let menu = menu.clone();
+        move |_| if key.with_untracked(|k| k.mode == "user") { key_action(m, menu.clone(), "toServer", JsValue::UNDEFINED) }
+    };
+    let to_user = {
+        let menu = menu.clone();
+        move |_| if key.with_untracked(|k| k.mode == "server") { key_action(m, menu.clone(), "newKey", JsValue::UNDEFINED) }
+    };
+    let keep = {
+        let menu = menu.clone();
+        move |e| key_action(m, menu.clone(), "keep", JsValue::from_bool(event_target_checked(&e)))
+    };
+    view! {
+        <div class="mode" role="radiogroup" aria-label="Who holds my key">
+            <button type="button" role="radio" class:on=move || key.with(|k| k.mode == "server")
+                aria-checked=move || key.with(|k| k.mode == "server").to_string()
+                disabled=move || busy.get() || key.with(|k| k.mode == "user" && k.locked) on:click=to_server>
+                <b>"Held by the server"</b><span>"encrypted with its key; sessions on the server can use my secrets"</span>
+            </button>
+            <button type="button" role="radio" class:on=move || key.with(|k| k.mode == "user")
+                aria-checked=move || key.with(|k| k.mode == "user").to_string()
+                disabled=move || busy.get() on:click=to_user>
+                <b>"Held by me"</b><span>"only I can read my secrets; I give it on a new device"</span>
+            </button>
+        </div>
+        <Show when=move || shown.get().is_some()>
+            <div class="keybox">
+                <p>"Your new key. Save it now: it is not shown again, and nobody can recover it."</p>
+                <textarea readonly rows="2" spellcheck="false">{move || shown.get().unwrap_or_default()}</textarea>
+                <div class="row">
+                    <a class="button" download="nixontab-age-key.txt"
+                        href=move || format!("data:text/plain;charset=utf-8,{}%0A", shown.get().unwrap_or_default())>"Download"</a>
+                    <button type="button" class="ghost" on:click=move |_| shown.set(None)>"I saved it"</button>
+                </div>
+            </div>
+        </Show>
+        <Show when=move || key.with(|k| k.mode == "user")>
+            <label class="remember" class:fixed=move || key.with(|k| !k.passkeys || k.locked)>
+                <input type="checkbox" prop:checked=move || key.with(|k| k.kept)
+                    disabled=move || busy.get() || key.with(|k| !k.passkeys || k.locked) on:change=keep.clone()/>
+                " Keep my key on this device (passkey)"
+            </label>
+        </Show>
     }
 }
 

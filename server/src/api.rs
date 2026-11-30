@@ -1,0 +1,257 @@
+//! The page's API: its (anonymous, for now) user, and their secrets (see
+//! secrets.rs). Authentication: `Authorization: Bearer <token>`, the token
+//! `POST /api/session` gave.
+//!
+//! - `POST   /api/session`            the user (a new one without a valid token)
+//! - `GET    /api/secrets`            names, sizes, dates
+//! - `PUT    /api/secrets/{name}`     store: a value (encrypted here), or an age
+//!                                    file (`Content-Type: application/age`)
+//! - `GET    /api/secrets/{name}`     the age file, as stored
+//! - `DELETE /api/secrets/{name}`
+//! - `GET    /api/reveal/{name}`      the value (key held by the server)
+//! - `POST   /api/unwrap`             an age header's file key (key held by the server)
+//! - `POST   /api/key/export`         hand the key to the user (→ mode user)
+//! - `POST   /api/key/import`         give it back (→ mode server)
+//! - `POST   /api/key/rotate`         move to a key made by the user (→ mode user)
+//! - `POST   /api/llm/grant`          the guest's LLM endpoint for a session (llm.rs)
+//! - `POST   /api/account/register`   name this user: `{ username, password }`
+//! - `POST   /api/account/login`      sign in from this browser: a new token
+//! - `POST   /api/account/logout`     forget this browser's token
+//! - `GET|PUT /api/modules`           the user's module configuration (no secrets)
+//! - `POST   /api/github/{device,poll}` "Connect GitHub" (github.rs)
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD_NO_PAD as B64;
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::AppState;
+use crate::secrets::{Error, User};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/session", post(session))
+        .route("/api/secrets", get(list))
+        .route("/api/secrets/{*name}", get(get_secret).put(put_secret).delete(delete_secret))
+        .route("/api/reveal/{*name}", get(reveal))
+        .route("/api/unwrap", post(unwrap))
+        .route("/api/key/export", post(export_key))
+        .route("/api/key/import", post(import_key))
+        .route("/api/key/rotate", post(rotate_key))
+        .route("/api/llm/grant", post(crate::llm::grant))
+        .route("/api/account/register", post(register))
+        .route("/api/account/login", post(login))
+        .route("/api/account/logout", post(logout))
+        .route("/api/modules", get(get_modules).put(put_modules))
+        .route("/api/github/device", post(crate::github::device))
+        .route("/api/github/poll", post(crate::github::poll))
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let status = match &self {
+            Error::NotFound => StatusCode::NOT_FOUND,
+            Error::BadName | Error::Invalid(_) => StatusCode::BAD_REQUEST,
+            Error::WrongMode(_) => StatusCode::CONFLICT,
+            Error::Io(e) => {
+                tracing::error!("secrets: {e}");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        (status, Json(json!({ "error": self.to_string() }))).into_response()
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
+fn user(state: &AppState, headers: &HeaderMap) -> Result<User, Response> {
+    bearer(headers)
+        .and_then(|t| state.store.auth(t))
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no or bad token: POST /api/session" }))).into_response())
+}
+
+/// Who asks (the page says, e.g. "guest:/nix/store/…-himalaya"): for the access log.
+fn by(headers: &HeaderMap) -> String {
+    headers
+        .get("x-nixontab-for")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.chars().filter(|c| !c.is_control()).take(200).collect())
+        .unwrap_or_else(|| "page".into())
+}
+
+fn user_json(user: &User, token: Option<&str>) -> Json<serde_json::Value> {
+    Json(json!({ "id": user.id, "recipient": user.recipient, "mode": user.mode, "username": user.username, "token": token }))
+}
+
+#[derive(Deserialize)]
+struct Credentials {
+    username: String,
+    password: String,
+}
+
+async fn register(State(state): State<AppState>, headers: HeaderMap, Json(c): Json<Credentials>) -> Response {
+    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.register(&mut user, c.username.trim(), &c.password) {
+        Ok(()) => user_json(&user, None).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn login(State(state): State<AppState>, Json(c): Json<Credentials>) -> Response {
+    // A little friction against guessing (and no oracle: one message for both).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    match state.store.login(c.username.trim(), &c.password) {
+        Ok((user, token)) => user_json(&user, Some(&token)).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.logout(&mut user, bearer(&headers).unwrap_or_default()) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn get_modules(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.modules(&user) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn put_modules(State(state): State<AppState>, headers: HeaderMap, Json(v): Json<serde_json::Value>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.set_modules(&user, &v) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn session(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(user) = bearer(&headers).and_then(|t| state.store.auth(t)) {
+        return user_json(&user, None).into_response();
+    }
+    match state.store.create_user() {
+        Ok((user, token)) => (StatusCode::CREATED, user_json(&user, Some(&token))).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.list(&user) {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn get_secret(State(state): State<AppState>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.get(&user, &name) {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "application/age")], bytes).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn put_secret(State(state): State<AppState>, headers: HeaderMap, Path(name): Path<String>, body: Bytes) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let age = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) == Some("application/age");
+    let r = if age { state.store.put_cipher(&user, &name, &body) } else { state.store.put_plain(&user, &name, &body) };
+    match r {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn delete_secret(State(state): State<AppState>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.delete(&user, &name) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn reveal(State(state): State<AppState>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.reveal(&user, &name, &by(&headers)) {
+        Ok(value) => (
+            [(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "no-store")],
+            value,
+        )
+            .into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct WireStanza {
+    #[serde(rename = "type")]
+    tag: String,
+    args: Vec<String>,
+    /// base64, no padding (as in the age header).
+    body: String,
+}
+
+#[derive(Deserialize)]
+struct UnwrapRequest {
+    stanzas: Vec<WireStanza>,
+    /// What it is for (the access log), e.g. "session snapshot".
+    #[serde(default)]
+    what: String,
+}
+
+async fn unwrap(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<UnwrapRequest>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let mut stanzas = Vec::with_capacity(req.stanzas.len());
+    for s in req.stanzas {
+        let Ok(body) = B64.decode(s.body.trim_end_matches('=')) else {
+            return Error::Invalid("stanza body: bad base64".into()).into_response();
+        };
+        stanzas.push(age_core::format::Stanza { tag: s.tag, args: s.args, body });
+    }
+    let what = if req.what.is_empty() { "an age file".to_owned() } else { req.what.chars().take(100).collect() };
+    match state.store.unwrap(&user, &stanzas, &what) {
+        Ok(key) => ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "fileKey": B64.encode(key) }))).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn export_key(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.export_key(&mut user) {
+        Ok(key) => ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "key": key, "mode": user.mode }))).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn import_key(State(state): State<AppState>, headers: HeaderMap, body: String) -> Response {
+    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.import_key(&mut user, &body) {
+        Ok(()) => user_json(&user, None).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct RotateRequest {
+    recipient: String,
+}
+
+async fn rotate_key(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<RotateRequest>) -> Response {
+    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.rotate_to(&mut user, &req.recipient) {
+        Ok(()) => user_json(&user, None).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
