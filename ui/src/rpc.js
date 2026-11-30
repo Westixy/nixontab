@@ -1,15 +1,23 @@
 // Host side of the app RPC: apps (iframes, later pop-out tabs) post
 // {rpc, id, method, params} and get {rpc, id, result|error} back.
 // The agent Web Worker uses the same methods. This is the "system API".
-const enc = new TextEncoder(), dec = new TextDecoder();
+const enc = new TextEncoder();
 
-export function createHost(emulator, guestd) {
+import { AS_ROOT } from "./vm";
+
+/** @param {import('./vm').Vm} vm */
+export function createHost(vm) {
   const agent = makeAgentRelay();
+  const file = (script, path, opts = {}) =>
+    vm.kernel.exec("/bin/sh", ["-c", script, "sh", path], { ...AS_ROOT, ...opts }).then((r) => {
+      if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `${path}: exit ${r.exitCode}`);
+      return r.stdout;
+    });
 
   const methods = {
-    "fs.read": async ({ path }) => dec.decode(await emulator.read_file(path)),
-    "fs.write": async ({ path, text }) => { await emulator.create_file(path, enc.encode(text)); return true; },
-    "vm.exec": ({ command, cwd, timeoutMs }) => guestd.exec(command, { cwd, timeoutMs }),
+    "fs.read": ({ path }) => file('cat -- "$1"', path),
+    "fs.write": async ({ path, text }) => { await file('mkdir -p -- "$(dirname -- "$1")" && cat > "$1"', path, { input: enc.encode(text) }); return true; },
+    "vm.exec": ({ command, cwd, timeoutMs }) => vm.exec(command, { cwd, timeoutMs }),
     "agent.init": (params) => agent.request("init", params),
     "agent.prompt": (params) => agent.request("prompt", params),
     "agent.reset": () => agent.request("reset"),

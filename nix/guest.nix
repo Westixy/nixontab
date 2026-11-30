@@ -1,138 +1,96 @@
-# NixOS guest that runs inside v86 (32-bit x86 emulator, in the browser).
-# Root filesystem = v86 virtio-9p ("host9p"), files lazy-loaded over HTTP.
-{ config, lib, pkgs, modulesPath, ... }:
+# The NixOS guest, run by unkernel (Linux compiled to WebAssembly, aarch64
+# user space on its JIT CPU) in the browser tab or under Bun.
+#
+# unkernel brings the kernel and its base initramfs: this is only the root
+# file system (see image.nix), started as a container would be, without a
+# kernel, an initrd or a bootloader of its own. aarch64-linux is in
+# cache.nixos.org: building the guest compiles nothing.
+{ config, lib, pkgs, ... }:
+let
+  kwbox = "/usr/bin/kwbox"; # unkernel's tools, from its kw layer (static aarch64)
+in
 {
-  imports = [
-    (modulesPath + "/profiles/minimal.nix")
-    ./guest-etc.nix
-  ];
+  imports = [ ./guest-etc.nix ];
 
-  nixpkgs.hostPlatform = "i686-linux";
+  nixpkgs.hostPlatform = "aarch64-linux";
   system.stateVersion = "26.05";
+  boot.isContainer = true; # kernel and initramfs are unkernel's
 
-  # --- Boot: v86 loads bzImage + initrd directly, no bootloader -------------
-  boot.loader.grub.enable = false;
-  boot.initrd.availableKernelModules = [ "virtio_pci" "9p" "9pnet_virtio" ];
-  boot.initrd.kernelModules = [ "virtio_pci" "9pnet_virtio" "9p" ];
-  boot.kernelParams = [
-    "console=ttyS0,115200"
-    "tsc=reliable" # emulated TSC is jittery; avoid clocksource fallback noise
-    "mitigations=off" # pure overhead in an emulator
-  ];
-
-  fileSystems."/" = {
-    device = "host9p";
-    fsType = "9p";
-    options = [ "trans=virtio" "version=9p2000.L" "cache=loose" "msize=512000" ];
-  };
-
-  # The rootfs is built from a closure: register it in the Nix DB on first boot
-  # (same trick as the NixOS ISO).
+  # The image is a closure: register it in the Nix DB on first boot (same
+  # trick as the NixOS ISO).
   boot.postBootCommands = ''
-    if [ -f /nix-path-registration ] && command -v nix-store >/dev/null; then
-      nix-store --load-db < /nix-path-registration && rm /nix-path-registration
+    if [ -f /nix-path-registration ]; then
+      ${config.nix.package}/bin/nix-store --load-db < /nix-path-registration && rm /nix-path-registration
     fi
   '';
 
-  # --- Slim down: every service costs seconds of emulated CPU ---------------
+  # --- Network: unkernel's NIC, DHCP from its user-mode stack (10.0.2.0/24).
+  # TCP goes out through nixontabd's WISP relay (browser) or host sockets (Bun).
   networking.hostName = "nixontab";
-  # Network: v86's virtio-net + WISP adapter. Its virtual router answers DHCP
-  # (and DNS via DoH) in the browser; TCP goes through nixontabd's /wisp/.
+  networking.useNetworkd = true;
   networking.useDHCP = true;
-  networking.dhcpcd.wait = "background"; # never hold the boot for a lease
+  networking.useHostResolvConf = false; # isContainer's default; we have our own DNS
   networking.firewall.enable = false;
-  services.timesyncd.enable = false;
-  services.udisks2.enable = false;
-  security.polkit.enable = false;
-  systemd.oomd.enable = false;
-  security.sudo.enable = false; # its setuid wrapper pulls a static musl toolchain
+  networking.enableIPv6 = false; # unkernel's network has no IPv6
 
-  # Nix in the guest, without its test suite: on i686 nothing is cached, and
-  # the "everything" package gates on unit + functional tests (perl, git,
-  # mercurial...). Only that gate is removed; the components are unchanged.
-  nix.enable = true;
+  # ASLR entropy read from the NixOS kernel's config, not unkernel's: its
+  # vm.mmap_rnd_bits=33 is out of range there and systemd-sysctl fails.
+  environment.etc."sysctl.d/55-nixos-aslr-entropy.conf".enable = false;
+
+  # isContainer leaves udev without coldplug: networkd then waits forever for
+  # eth0 ("pending"). Replay the devices once udevd is up.
+  systemd.services.kw-udev-coldplug = {
+    description = "unkernel: udev coldplug";
+    wantedBy = [ "sysinit.target" ];
+    after = [ "systemd-udevd.service" ];
+    before = [ "sysinit.target" "systemd-networkd.service" ];
+    unitConfig.DefaultDependencies = false;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = [
+        "${pkgs.systemd}/bin/udevadm trigger --action=add --type=subsystems"
+        "${pkgs.systemd}/bin/udevadm trigger --action=add --type=devices"
+        "${pkgs.systemd}/bin/udevadm settle"
+      ];
+    };
+  };
+
+  # --- unkernel's host side ---------------------------------------------------
+  # kwtty: the host's terminals and exec (spawn()/exec() over vsock).
+  systemd.services.kwtty = {
+    description = "unkernel: host terminal sessions over vsock";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = { ExecStart = "${kwbox} tty serve"; Restart = "always"; RestartSec = 1; };
+    environment.PATH = lib.mkForce "/run/wrappers/bin:/root/.nix-profile/bin:/run/current-system/sw/bin";
+  };
+  # The console (hvc0): a root login, shown in the boot splash.
+  systemd.services.kw-console = {
+    description = "unkernel console login";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      ExecStart = "${kwbox} tty login";
+      Restart = "always";
+      StandardInput = "tty";
+      StandardOutput = "tty";
+      TTYPath = "/dev/hvc0";
+    };
+    environment.PATH = lib.mkForce "/run/current-system/sw/bin";
+  };
+  systemd.services."serial-getty@hvc0".enable = false;
+  systemd.services."console-getty".enable = false;
+
+  # --- Nix ------------------------------------------------------------------
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" ];
-    sandbox = false; # user namespaces are costly in an emulator
+    sandbox = false; # to verify under unkernel; namespaces are there
   };
 
-  # i686 has no GHC in cache.nixos.org: ShellCheck (only used as a build-time
-  # lint by writeShellApplication) would bootstrap GHC from source. Tell
-  # writeShellApplication there is no compiler, so it skips the lint.
-  nixpkgs.overlays = [
-    (final: prev: {
-      shellcheck-minimal = prev.shellcheck-minimal // {
-        compiler = { bootstrapAvailable = false; };
-      };
-      # Uncached on i686 → built from source: skip test suites (flaky under
-      # load: bind's tlsdns_test times out). Only uncached leaves here, never
-      # a global switch, or cached packages (glibc, gcc…) get rebuilt.
-      bind = prev.bind.overrideAttrs { doCheck = false; };
-      bmake = prev.bmake.overrideAttrs { doCheck = false; }; # varname-dot-make-jobs flaky under load
-      # Every reference to nix (nix.conf check, nixos-rebuild…) gets the
-      # test-less one, so nix-perl and its Test2Harness suite stay out.
-      # nix-perl (Perl bindings, nothing in the VM uses them) is dropped from
-      # `libs` too: its own test suite (Test2Harness) fails under emulation load.
-      nix = prev.nix.overrideAttrs (old: {
-        doCheck = false;
-        checkInputs = [ ];
-        passthru = old.passthru // {
-          libs = builtins.removeAttrs old.passthru.libs [ "nix-perl-bindings" ];
-        };
-      });
-    })
-  ];
+  # --- Slim down: every service is boot time --------------------------------
+  documentation.enable = false;
+  services.timesyncd.enable = false; # the host's clock
+  systemd.oomd.enable = false;
 
-  # --- Console UX ------------------------------------------------------------
-  # udev in the emulator can take more than 90s to announce /dev/ttyS0, and the
-  # generated serial-getty@ttyS0 binds to dev-ttyS0.device: it times out and
-  # the console never gets a login. Mask it and run agetty on the raw node
-  # (devtmpfs creates it at boot), without waiting for udev.
-  systemd.services."serial-getty@ttyS0".enable = false;
-  systemd.services.nixontab-console = {
-    description = "nixontab serial console (autologin root)";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "systemd-user-sessions.service" ];
-    serviceConfig = {
-      ExecStart = "@${pkgs.util-linux}/sbin/agetty agetty --login-program ${config.services.getty.loginProgram} --autologin root --noclear --keep-baud ttyS0 115200,38400,9600 vt220";
-      Type = "idle";
-      Restart = "always";
-      UtmpIdentifier = "ttyS0";
-      TTYPath = "/dev/ttyS0";
-      TTYReset = true;
-      TTYVHangup = true;
-      KillMode = "process";
-      IgnoreSIGPIPE = false;
-      SendSIGHUP = true;
-    };
-  };
-  services.getty.autologinUser = "root";
-  # Interactive bash startup took ~17s in the emulator, mostly bash-completion
-  # (thousands of lines to parse on an emulated i686, files fetched over 9p).
-  programs.bash.completion.enable = false;
-
-  # --- guestd: PTYs and exec for the browser, over the virtio console -------
-  # ttyS0 stays the boot/emergency console; terminals and the agent go through
-  # guestd on /dev/hvc0 (see guestd/PROTOCOL.md).
-  boot.kernelModules = [ "virtio_console" ];
-  systemd.services."serial-getty@hvc0".enable = false;
-  systemd.services.nixontab-guestd = {
-    description = "nixontab guest daemon (PTY/exec multiplexer on hvc0)";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "systemd-modules-load.service" ];
-    environment.PATH = lib.mkForce "/run/wrappers/bin:/root/.nix-profile/bin:/run/current-system/sw/bin";
-    serviceConfig = {
-      ExecStart = "${pkgs.callPackage ./guestd.nix { }}/bin/nixontab-guestd /dev/hvc0";
-      Restart = "always";
-      RestartSec = 1;
-    };
-  };
   users.users.root.initialHashedPassword = "";
-  environment.systemPackages = with pkgs; [
-    vim
-    htop
-    curl
-    (git.overrideAttrs { doCheck = false; doInstallCheck = false; }) # i686: built here, skip its long test suite
-  ];
-
+  environment.systemPackages = with pkgs; [ git vim htop curl ];
 }

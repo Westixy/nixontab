@@ -1,6 +1,6 @@
 # /etc/nixos: this very configuration, as an editable flake.
 # Copied on activation when absent, so the user's edits are kept. Rebuilding
-# it inside the VM is slow (emulated i686); the VPS is meant to build it.
+# it inside the VM is slow (emulated aarch64); the VPS is meant to build it.
 { config, lib, pkgs, ... }:
 let
   src = config.nixontab.configSource;

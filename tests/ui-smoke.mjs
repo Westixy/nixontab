@@ -3,7 +3,7 @@
 // explorer lists the VM's files and a terminal is open.
 // usage: node tests/ui-smoke.mjs <site-dir> <out-dir>
 //   env: CHROMIUM=/path/to/chromium  PUPPETEER=/path/to/node_modules/puppeteer-core
-//        BOOT=scratch|snapshot   HEADED=1 (visible window, WSLg ok)   KEEP_OPEN=1 (leave it open)
+//        HEADED=1 (visible window, WSLg ok)   KEEP_OPEN=1 (leave it open)
 //        BASE_URL=http://127.0.0.1:8080/ (test a running nixontabd instead of the built-in static server)
 import http from "node:http";
 import fs from "node:fs";
@@ -16,13 +16,22 @@ const { default: puppeteer } = await import(process.env.PUPPETEER ?? "puppeteer-
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
   ".wasm": "application/wasm", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf" };
+// Like nixontabd: Range requests (the guest image is read lazily) and
+// cross-origin isolation (shared memory for the kernel's CPUs).
+const ISOLATION = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p.endsWith("/")) p += "index.html";
   const file = path.join(site, p);
-  if (!file.startsWith(site) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
-  fs.createReadStream(file).pipe(res);
+  if (!file.startsWith(site) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404, ISOLATION); return res.end(); }
+  const size = fs.statSync(file).size;
+  const type = { ...ISOLATION, "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Accept-Ranges": "bytes" };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+  if (!m) { res.writeHead(200, { ...type, "Content-Length": size }); return fs.createReadStream(file).pipe(res); }
+  const start = m[1] ? Number(m[1]) : size - Number(m[2]);
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  res.writeHead(206, { ...type, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
+  fs.createReadStream(file, { start, end }).pipe(res);
 }).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
 const boot = process.env.BOOT ?? "scratch"; // scratch | snapshot
@@ -64,15 +73,15 @@ await page.click('.activitybar .action-label[aria-label="Agent"]').catch((e) => 
 await new Promise((r) => setTimeout(r, 1500));
 await page.screenshot({ path: path.join(out, "4-agent.png") });
 
-const guestdProbe = await page.evaluate(async () => {
-  const g = window.nixontab?.vm?.guestd;
-  if (!g) return { error: "no window.nixontab" };
-  const exec = await g.exec("echo exec-ok; tty || true", { timeoutMs: 20000 }).catch((e) => ({ error: String(e) }));
-  const net = await g.exec("ip -4 -brief addr show | grep -v '^lo'; curl -sS -m 30 -o /dev/null -w 'github %{http_code}' https://github.com; echo; nix --version; ls /etc/nixos",
+const probe = await page.evaluate(async () => {
+  const vm = window.nixontab?.vm;
+  if (!vm) return { error: "no window.nixontab" };
+  const exec = await vm.exec("echo exec-ok; id -un; nproc", { timeoutMs: 30000 }).catch((e) => ({ error: String(e) }));
+  const net = await vm.exec("ip -4 -brief addr show | grep -v '^lo'; curl -sS -m 30 -o /dev/null -w 'github %{http_code}' https://github.com; echo; nix --version; ls /etc/nixos",
     { timeoutMs: 60000 }).catch((e) => ({ error: String(e) }));
-  return { stats: g.stats, openChannels: [...g.channels.keys()], exec, net };
+  return { isolated: crossOriginIsolated, persistence: vm.persistence, exec, net };
 });
-console.log(ts(), "guestd:", JSON.stringify(guestdProbe));
+console.log(ts(), "vm:", JSON.stringify(probe));
 
 const report = await page.evaluate(() => ({
   agentView: !!document.querySelector(".nx-agent"),
@@ -91,8 +100,8 @@ if (process.env.KEEP_OPEN) {
   await browser.close();
 }
 server.close();
-const netOk = /github (200|301|302)/.test(guestdProbe.net?.output ?? "");
+const netOk = /github (200|301|302)/.test(probe.net?.output ?? "");
 console.log(ts(), "network:", netOk ? "ok" : "no", process.env.BASE_URL ? "" : "(no /wisp/ on the built-in server: not required)");
-const pass = ok && guestdProbe.exec?.exitCode === 0 && (netOk || !process.env.BASE_URL) && report.workbench && report.terminals > 0 && report.agentView && report.agentForm;
+const pass = ok && probe.exec?.exitCode === 0 && (netOk || !process.env.BASE_URL) && report.workbench && report.terminals > 0 && report.agentView && report.agentForm;
 console.log(pass ? "PASS" : "FAIL", `errors=${errors.length}`);
 process.exit(pass ? 0 : 1);

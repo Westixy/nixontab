@@ -1,13 +1,13 @@
-// VS Code terminals, one guestd PTY each: a real login shell per terminal,
-// with resize (TIOCSWINSZ → SIGWINCH). Until the VM is up, the terminal shows
-// a waiting line and buffers what you type.
+// VS Code terminals, one unkernel pty each: a real login shell per terminal,
+// with resize (SIGWINCH). Until the VM is up, the terminal shows a waiting
+// line and buffers what you type.
 import {
   SimpleTerminalBackend,
   SimpleTerminalProcess,
   type ITerminalChildProcess
 } from '@codingame/monaco-vscode-terminal-service-override'
 import * as vscode from 'vscode'
-import type { Vm } from './vm'
+import type { Pty, Vm } from './vm'
 
 export class GuestTerminalBackend extends SimpleTerminalBackend {
   constructor(private readonly vm: Vm) { super() }
@@ -19,30 +19,39 @@ export class GuestTerminalBackend extends SimpleTerminalBackend {
     const data = new vscode.EventEmitter<string>()
     const exited = new vscode.EventEmitter<number>()
     let size = { cols: 80, rows: 24 }
-    let pty: ReturnType<Vm['guestd']['openPty']> | null = null
+    let pty: Pty | null = null
     let queued: string[] = []
+    let closed = false
 
     class GuestProcess extends SimpleTerminalProcess {
       async start(): Promise<undefined> {
         let waiting = false
         const notice = setTimeout(() => { waiting = true; data.fire('\x1b[2mwaiting for the VM to boot…\x1b[0m') }, 300)
-        void vm.booted.then(() => {
+        void vm.booted.then(async () => {
           clearTimeout(notice)
           if (waiting) data.fire('\r\x1b[K')
-          // The first output can take a few seconds (emulated CPU, cold 9p cache).
-          let started = false
-          const slow = setTimeout(() => { if (!started) data.fire('\x1b[2mstarting shell…\x1b[0m\r') }, 800)
-          const stream = new TextDecoder()
-          pty = vm.guestd.openPty({ cols: size.cols, rows: size.rows, cwd: '/root' }, {
-            onData: (b) => {
-              if (!started) { started = true; clearTimeout(slow); data.fire('\r\x1b[K') }
-              data.fire(stream.decode(b, { stream: true }))
-            },
-            onExit: (code) => exited.fire(code),
-            onError: (m) => data.fire(`\r\n\x1b[31mcannot open a shell: ${m}\x1b[0m\r\n`)
-          })
-          for (const q of queued) pty.write(q)
+          if (closed) return
+          try {
+            pty = await vm.openPty({ cols: size.cols, rows: size.rows, cwd: '/root' })
+          } catch (e) {
+            data.fire(`\r\n\x1b[31mcannot open a shell: ${(e as Error).message}\x1b[0m\r\n`)
+            return
+          }
+          pty.resize(size.cols, size.rows) // in case it changed while spawning
+          for (const q of queued) void pty.write(q)
           queued = []
+          void pty.ended.then(
+            (end) => exited.fire(end.type === 'exit' ? end.code : end.type === 'signal' ? 128 + end.signal : 0),
+            () => exited.fire(1)
+          )
+          // Keep reading: the guest program blocks once the vsock window is full.
+          const stream = new TextDecoder()
+          const reader = pty.output.getReader()
+          for (;;) {
+            const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }))
+            if (done) break
+            data.fire(stream.decode(value, { stream: true }))
+          }
         })
         return undefined
       }
@@ -50,7 +59,7 @@ export class GuestTerminalBackend extends SimpleTerminalBackend {
       override onProcessExit = exited.event
 
       override input(text: string): void {
-        if (pty) pty.write(text); else queued.push(text)
+        if (pty) void pty.write(text); else queued.push(text)
       }
 
       resize(cols: number, rows: number): void {
@@ -58,12 +67,9 @@ export class GuestTerminalBackend extends SimpleTerminalBackend {
         pty?.resize(cols, rows)
       }
 
-      override shutdown(): void { pty?.close() }
+      override shutdown(): void { closed = true; void pty?.close() }
       override clearBuffer(): void {}
-      override sendSignal(signal: string): void {
-        const n = ({ SIGINT: 2, SIGQUIT: 3, SIGKILL: 9, SIGTERM: 15 } as Record<string, number>)[signal]
-        if (n) pty?.signal(n)
-      }
+      override sendSignal(signal: string): void { pty?.kill(signal) }
     }
     return new GuestProcess(1, 1, '/root', data.event)
   }

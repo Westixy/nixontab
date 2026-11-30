@@ -1,7 +1,7 @@
 //! Boot splash: a card (logo, progress, steps) over the live boot log, which
 //! fills the screen behind it, blurred; a button brings the log into focus.
 //! Steps advance from download events (driven by JS) and from markers in the
-//! serial log (NixOS 26.05: systemd in the initrd, then switch-root).
+//! console log (unkernel boots the NixOS image straight into systemd).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,15 +22,13 @@ struct Step {
 }
 
 const STEPS: &[Step] = &[
-    Step { id: "emulator", label: "Loading emulator", marker: None },
-    Step { id: "kernel", label: "Downloading kernel & initrd", marker: None },
+    Step { id: "emulator", label: "Loading unkernel (Linux on WebAssembly)", marker: None },
     Step { id: "linux", label: "Booting Linux", marker: Some(|l| l.contains("Linux version")) },
-    Step { id: "initrd", label: "Initrd · systemd", marker: Some(|l| l.contains("Booting initrd of NixOS")) },
-    Step { id: "rootfs", label: "Mounting /nix/store over 9p", marker: Some(|l| l.contains("Mounting /sysroot...")) },
-    Step { id: "switch", label: "Switching to the real system", marker: Some(|l| l.contains("Reached target Switch Root")) },
-    Step { id: "systemd", label: "systemd · NixOS", marker: Some(|l| l.contains("Welcome to NixOS") && !l.contains("Initrd")) },
-    Step { id: "services", label: "Starting services", marker: Some(|l| l.contains("Mounting /run/wrappers")) },
-    Step { id: "login", label: "Logging in", marker: Some(|l| l.contains("login: root (automatic login)")) },
+    Step { id: "rootfs", label: "Mounting the NixOS image", marker: Some(|l| l.contains("erofs (device wda): mounted")) },
+    Step { id: "systemd", label: "systemd · NixOS", marker: Some(|l| l.contains("Welcome to NixOS")) },
+    Step { id: "services", label: "Starting services", marker: Some(|l| l.contains("Reached target System Initialization")) },
+    Step { id: "network", label: "Network", marker: Some(|l| l.contains("Started Network Management")) },
+    Step { id: "login", label: "Opening a session", marker: Some(|l| l.contains("Reached target Multi-User System")) },
 ];
 
 /// Resuming from a saved machine state: no boot, the log stays quiet.

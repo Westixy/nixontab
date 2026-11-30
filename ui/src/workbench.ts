@@ -1,5 +1,5 @@
 // The VS Code workbench (monaco-vscode-api), wired to the VM:
-// nixontab:// file system, serial terminals in the panel, the agent on the left.
+// nixontab:// file system, terminals (guest ptys) in the panel, the agent on the left.
 import { initialize } from '@codingame/monaco-vscode-api'
 import { registerCustomProvider } from '@codingame/monaco-vscode-files-service-override'
 import getWorkbench, { registerCustomView, ViewContainerLocation, Parts, setPartVisibility } from '@codingame/monaco-vscode-workbench-service-override'
@@ -41,7 +41,7 @@ import '@codingame/monaco-vscode-yaml-default-extension'
 import '@codingame/monaco-vscode-ini-default-extension'
 import '@codingame/monaco-vscode-rust-default-extension'
 import * as vscode from 'vscode'
-import { Nix9pFileSystem } from './fs9p'
+import { GuestFileSystem } from './fsguest'
 import { GuestTerminalBackend } from './terminal'
 import type { Vm } from './vm'
 
@@ -64,7 +64,7 @@ export interface WorkbenchHooks {
 }
 
 export async function startWorkbench(container: HTMLElement, vm: Vm, hooks: WorkbenchHooks): Promise<void> {
-  registerCustomProvider('nixontab', new Nix9pFileSystem(vm.emulator) as never)
+  registerCustomProvider('nixontab', new GuestFileSystem(vm.kernel, vm.booted) as never)
 
   // The agent lives on the left (activity bar): the Leptos agent view.
   registerCustomView({

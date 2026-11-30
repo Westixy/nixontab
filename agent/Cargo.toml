@@ -3,7 +3,7 @@ name = "nixontab-agent"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "nixontab's in-browser agent: Rig + Claude, running in a Web Worker, acting on the v86 VM"
+description = "nixontab's in-browser agent: Rig + Claude, running in a Web Worker, acting on the VM"
 
 [lib]
 crate-type = ["cdylib"]

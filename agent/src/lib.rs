@@ -1,6 +1,6 @@
 //! nixontab agent: a Rig agent compiled to WebAssembly, run headless in a Web
 //! Worker. It talks to Claude straight from the browser (the API key is a
-//! per-user secret held in the worker's memory only) and acts on the v86 VM
+//! per-user secret held in the worker's memory only) and acts on the VM
 //! through the host page's RPC (`vm.exec`, `fs.read`, `fs.write`).
 //!
 //! The worker must define `self.nixontab = { call(method, params) -> Promise,
@@ -255,12 +255,13 @@ impl Tool for WriteFile {
 
 // --- Agent state and the JS API ----------------------------------------------
 
-const PREAMBLE: &str = "You are the assistant of nixontab: a NixOS (i686) system running \
-in the user's browser tab, emulated by v86. You act on it with your tools, as root. \
-The machine is slow (emulated 32-bit x86), so prefer few, targeted commands and keep \
-outputs short (head, tail, grep). There is no network inside the VM yet. \
-The system is declared in Nix; packages cannot be installed with nix-env from inside \
-the VM. Explain briefly what you do. Answer in the user's language.";
+const PREAMBLE: &str = "You are the assistant of nixontab: a NixOS (aarch64) system running \
+in the user's browser tab, on unkernel (Linux compiled to WebAssembly, user programs on a \
+JIT-compiled CPU). You act on it with your tools, as root. The machine is slower than \
+native, so prefer few, targeted commands and keep outputs short (head, tail, grep). \
+It has network access (TCP through the nixontab server) and Nix with cache.nixos.org: \
+`nix shell nixpkgs#<pkg>` works for a quick tool; the system itself is declared in \
+/etc/nixos. Explain briefly what you do. Answer in the user's language.";
 
 struct State {
     agent: Agent,

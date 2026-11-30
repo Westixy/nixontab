@@ -1,5 +1,5 @@
 //! WISP v1 server: the VM's TCP connections, multiplexed over one WebSocket.
-//! v86's network adapter (`relay_url: "ws://…/wisp/"`) runs a small TCP/IP
+//! unkernel's network device (a `wisp` backend on "ws://…/wisp/") runs a TCP/IP
 //! stack in the browser and hands each guest connection to us as a stream.
 //!
 //! Frame: `u8 type | u32 stream id (LE) | payload`

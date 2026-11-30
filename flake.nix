@@ -1,5 +1,5 @@
 {
-  description = "nixontab: NixOS in a browser tab (v86)";
+  description = "nixontab: NixOS in a browser tab (unkernel)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -25,8 +25,6 @@
         mkdir -p $out/nix
         cp ${./nix/guest.nix} $out/nix/guest.nix
         cp ${./nix/guest-etc.nix} $out/nix/guest-etc.nix
-        cp ${./nix/guestd.nix} $out/nix/guestd.nix
-        cp -r ${lib.cleanSourceWith { src = ./guestd; filter = p: t: baseNameOf p != "target"; }} $out/guestd
         cat > $out/flake.nix <<'EOF'
         {
           description = "nixontab guest: this machine's configuration";
@@ -51,16 +49,15 @@
 
       packages.${system} = rec {
         inherit toplevel;
-        v86 = pkgs.callPackage ./nix/v86.nix { };
-        rootfs = pkgs.callPackage ./nix/rootfs.nix { inherit v86 toplevel; };
+        unkernel = pkgs.callPackage ./nix/unkernel.nix { };
+        # aarch64 derivations (the image's /bin/sh) build here through binfmt,
+        # or come from the cache.
+        image = pkgs.callPackage ./nix/image.nix { inherit toplevel; bash = guest.pkgs.bashInteractive; };
         agent = wasmCrate { pname = "nixontab-agent"; src = ./agent; wasmName = "nixontab_agent"; };
         shell = wasmCrate { pname = "nixontab-shell"; src = ./shell; wasmName = "nixontab_shell"; };
         ui = pkgs.callPackage ./nix/ui.nix { };
         server = pkgs.callPackage ./nix/server.nix { };
-        snapshot = pkgs.callPackage ./nix/snapshot.nix { inherit v86 rootfs; };
-        site = pkgs.callPackage ./nix/site.nix { inherit v86 rootfs agent shell ui snapshot; };
-        # Same site without the snapshot: quicker to rebuild while iterating.
-        site-dev = pkgs.callPackage ./nix/site.nix { inherit v86 rootfs agent shell ui; };
+        site = pkgs.callPackage ./nix/site.nix { inherit unkernel image agent shell ui; };
         default = site;
       };
 
@@ -74,7 +71,7 @@
       };
 
       devShells.${system}.default = pkgs.mkShell {
-        packages = [ pkgs.nodejs rustToolchain pkgs.binaryen ];
+        packages = [ pkgs.nodejs pkgs.bun rustToolchain pkgs.binaryen ];
       };
     };
 }

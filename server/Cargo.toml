@@ -7,7 +7,7 @@ description = "nixontab server: static site, WISP relay for the VM's network, LL
 
 [dependencies]
 axum = { version = "0.8.9", features = ["ws"] }
-tower-http = { version = "0.7.1", features = ["fs", "trace"] }
+tower-http = { version = "0.7.1", features = ["fs", "trace", "set-header"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "signal"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
 clap = { version = "=4.6.7", features = ["derive", "env"] }

@@ -1,6 +1,6 @@
 //! nixontabd: the nixontab server.
 //!
-//! - `/`              the static site (workbench, v86, guest rootfs, snapshot)
+//! - `/`              the static site (workbench, unkernel, guest image), cross-origin isolated
 //! - `/wisp/`         WISP relay: the VM's TCP connections, over a WebSocket
 //! - `/llm-relay/…`   same-origin relay for LLM endpoints without CORS
 //!
@@ -19,7 +19,9 @@ use axum::extract::{State, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::{any, get};
 use clap::Parser;
+use axum::http::{HeaderName, HeaderValue};
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -64,7 +66,17 @@ async fn main() {
         .route("/wisp/", get(wisp_upgrade))
         .route("/llm-relay/{host}/{*path}", any(relay::handle))
         .with_state(state)
-        .fallback_service(ServeDir::new(&args.site).append_index_html_on_directories(true));
+        // ServeDir answers Range requests: the guest image is read lazily.
+        .fallback_service(ServeDir::new(&args.site).append_index_html_on_directories(true))
+        // Cross-origin isolation: shared memory, so the kernel gets several CPUs.
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("same-origin"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("cross-origin-embedder-policy"),
+            HeaderValue::from_static("require-corp"),
+        ));
 
     let listener = tokio::net::TcpListener::bind(args.listen).await.expect("bind");
     tracing::info!("nixontab -> http://{}", args.listen);
