@@ -1,9 +1,11 @@
 // The Leptos UI components (shell/ crate), loaded at runtime from /vendor/shell.
+import type { Knob } from './vm'
+
 export interface SplashHandle {
-  choose(snapshotMb?: number, reason?: string): Promise<{ mode: 'scratch' | 'snapshot'; remember: boolean }>
-  set_mode(mode: 'scratch' | 'snapshot'): void
+  /** The boot menu: resolves when the countdown ends or the user boots. */
+  configure(opts: { cpus: Knob; memoryMiB: Knob; seconds: number; remember: boolean; label: string }):
+    Promise<{ cpus: number; memoryMiB: number; remember: boolean }>
   step(id: string): void
-  progress(frac: number, detail?: string): void
   log(bytes: Uint8Array): void
   done(): void
   fail(message: string): void

@@ -34,9 +34,8 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file, { start, end }).pipe(res);
 }).listen(0, "127.0.0.1");
 await new Promise((r) => server.once("listening", r));
-const boot = process.env.BOOT ?? "scratch"; // scratch | snapshot
 const base = process.env.BASE_URL ?? `http://127.0.0.1:${server.address().port}/`;
-const url = `${base}?boot=${boot}`;
+const url = base;
 const headed = !!process.env.HEADED;
 
 const t0 = Date.now();

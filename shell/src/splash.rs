@@ -1,14 +1,20 @@
 //! Boot splash: a card (logo, progress, steps) over the live boot log, which
 //! fills the screen behind it, blurred; a button brings the log into focus.
-//! Steps advance from download events (driven by JS) and from markers in the
+//! Steps advance from JS (`step()`) and from markers in the
 //! console log (unkernel boots the NixOS image straight into systemd).
+//!
+//! Before the boot, a boot menu (`configure()`), like a boot loader's: a
+//! short countdown, then the machine starts as configured; any key (or
+//! "Configure") stops it and shows the machine's knobs (CPUs, memory).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use leptos::ev;
 use leptos::mount::mount_to;
 use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use crate::ansi::Cleaner;
@@ -31,14 +37,6 @@ const STEPS: &[Step] = &[
     Step { id: "login", label: "Opening a session", marker: Some(|l| l.contains("Reached target Multi-User System")) },
 ];
 
-/// Resuming from a saved machine state: no boot, the log stays quiet.
-const SNAPSHOT_STEPS: &[Step] = &[
-    Step { id: "emulator", label: "Loading emulator", marker: None },
-    Step { id: "snapshot", label: "Downloading the snapshot", marker: None },
-    Step { id: "restore", label: "Restoring the machine state", marker: None },
-    Step { id: "reconnect", label: "Reconnecting to the VM", marker: None },
-];
-
 const LOG_MAX: usize = 200_000;
 const STALL_MS: f64 = 90_000.0;
 const PREF_KEY: &str = "nixontab.splash.clear";
@@ -47,11 +45,9 @@ const SNOWFLAKE: &str = r##"<svg viewBox="-50 -50 100 100" aria-hidden="true"><g
 
 #[derive(Clone, Copy)]
 struct Model {
-    t0: f64,
-    steps: RwSignal<&'static [Step]>,
-    choosing: RwSignal<Option<ChooserInfo>>,
+    /// When the boot started (after the boot menu).
+    t0: StoredValue<f64>,
     current: RwSignal<i32>,
-    sub: RwSignal<f64>,
     times: RwSignal<Vec<Option<f64>>>,
     now_text: RwSignal<String>,
     elapsed: RwSignal<f64>,
@@ -61,16 +57,79 @@ struct Model {
     finished: RwSignal<bool>,
     log: RwSignal<String>,
     last_change: RwSignal<f64>,
+    /// The boot menu while it is shown.
+    menu: RwSignal<Option<Menu>>,
+    /// Ends the boot menu (boot with its settings); set by `configure()`.
+    on_boot: StoredValue<Option<Rc<dyn Fn()>>, LocalStorage>,
+}
+
+/// One of the machine's settings, as JS computed it for this device.
+#[derive(Clone, Deserialize)]
+struct Knob {
+    min: f64,
+    max: f64,
+    step: f64,
+    /// Where it starts (the remembered choice, or the default).
+    value: f64,
+    default: f64,
+    /// Why these bounds (shown under the slider).
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(Clone, Deserialize)]
+struct BootOptions {
+    cpus: Knob,
+    #[serde(rename = "memoryMiB")]
+    memory_mib: Knob,
+    /// Countdown before booting; 0 opens the settings at once.
+    seconds: f64,
+    /// The choice was remembered last time.
+    #[serde(default)]
+    remember: bool,
+    /// What boots, e.g. "NixOS 26.05 · aarch64".
+    #[serde(default)]
+    label: String,
+}
+
+#[derive(Serialize)]
+struct BootChoice {
+    cpus: f64,
+    #[serde(rename = "memoryMiB")]
+    memory_mib: f64,
+    remember: bool,
+}
+
+#[derive(Clone)]
+struct Menu {
+    opts: BootOptions,
+    cpus: RwSignal<f64>,
+    memory_mib: RwSignal<f64>,
+    remember: RwSignal<bool>,
+    editing: RwSignal<bool>,
+    /// Seconds left on the countdown.
+    left: RwSignal<f64>,
+}
+
+fn fmt_memory(mib: f64) -> String {
+    if mib < 1024.0 {
+        return format!("{mib:.0} MiB");
+    }
+    let s = format!("{:.2}", mib / 1024.0);
+    format!("{} GiB", s.trim_end_matches('0').trim_end_matches('.'))
+}
+
+fn fmt_cpus(n: f64) -> String {
+    if n == 1.0 { "1 CPU".into() } else { format!("{n:.0} CPUs") }
 }
 
 impl Model {
     fn secs(&self) -> f64 {
-        (now_ms() - self.t0) / 1000.0
+        (now_ms() - self.t0.get_value()) / 1000.0
     }
 
     fn step(&self, id: &str) {
-        let steps = self.steps.get_untracked();
-        let Some(i) = steps.iter().position(|s| s.id == id) else { return };
+        let Some(i) = STEPS.iter().position(|s| s.id == id) else { return };
         let i = i as i32;
         let current = self.current.get_untracked();
         if i <= current {
@@ -83,29 +142,13 @@ impl Model {
             }
         });
         self.current.set(i);
-        self.sub.set(0.0);
         self.last_change.set(now_ms());
-        self.now_text.set(format!("{}…", steps[i as usize].label));
-    }
-
-    fn progress(&self, frac: f64, detail: Option<String>) {
-        self.sub.update(|s| *s = s.max(frac.clamp(0.0, 0.95)));
-        if let Some(detail) = detail {
-            let label = self.steps.get_untracked().get(self.current.get_untracked().max(0) as usize).map_or("", |s| s.label);
-            self.now_text.set(format!("{label} · {detail}"));
-        }
+        self.now_text.set(format!("{}…", STEPS[i as usize].label));
     }
 
     fn set_clear(&self, on: bool) {
         self.clear.set(on);
     }
-}
-
-/// What the chooser shows about the snapshot (None: no usable snapshot).
-#[derive(Clone, PartialEq)]
-struct ChooserInfo {
-    snapshot_mb: Option<f64>,
-    reason: Option<String>,
 }
 
 /// The splash, mounted on `<body>`. Driven from JS.
@@ -116,7 +159,6 @@ pub struct Splash {
     line: Rc<RefCell<String>>,
     handle: Rc<RefCell<Option<leptos::mount::UnmountHandle<leptos::tachys::view::any_view::AnyViewState>>>>,
     ticker: Rc<RefCell<Option<IntervalHandle>>>,
-    resolver: Rc<RefCell<Option<js_sys::Function>>>,
 }
 
 #[wasm_bindgen]
@@ -124,11 +166,8 @@ impl Splash {
     #[wasm_bindgen(constructor)]
     pub fn new(parent: web_sys::HtmlElement) -> Splash {
         let model = Model {
-            t0: now_ms(),
-            steps: RwSignal::new(STEPS),
-            choosing: RwSignal::new(None),
+            t0: StoredValue::new(now_ms()),
             current: RwSignal::new(-1),
-            sub: RwSignal::new(0.0),
             times: RwSignal::new(vec![None; STEPS.len()]),
             now_text: RwSignal::new("Starting…".into()),
             elapsed: RwSignal::new(0.0),
@@ -138,26 +177,14 @@ impl Splash {
             finished: RwSignal::new(false),
             log: RwSignal::new(String::new()),
             last_change: RwSignal::new(now_ms()),
+            menu: RwSignal::new(None),
+            on_boot: StoredValue::new_local(None),
         };
-        let resolver: Rc<RefCell<Option<js_sys::Function>>> = Rc::default();
-        let on_choice = {
-            let resolver = resolver.clone();
-            Rc::new(move |mode: &'static str, remember: bool| {
-                model.choosing.set(None);
-                model.last_change.set(now_ms());
-                if let Some(resolve) = resolver.borrow_mut().take() {
-                    let result = js_sys::Object::new();
-                    let _ = js_sys::Reflect::set(&result, &"mode".into(), &mode.into());
-                    let _ = js_sys::Reflect::set(&result, &"remember".into(), &remember.into());
-                    let _ = resolve.call1(&JsValue::NULL, &result);
-                }
-            }) as Rc<dyn Fn(&'static str, bool)>
-        };
-        let handle = mount_to(parent, move || view_splash(model, on_choice.clone()).into_any());
+        let handle = mount_to(parent, move || view_splash(model).into_any());
         let ticker = set_interval_with_handle(
             move || {
                 model.elapsed.set(model.secs());
-                if !model.finished.get_untracked() && model.choosing.get_untracked().is_none() && now_ms() - model.last_change.get_untracked() > STALL_MS {
+                if !model.finished.get_untracked() && model.menu.with_untracked(Option::is_none) && now_ms() - model.last_change.get_untracked() > STALL_MS {
                     model.stalled.set(true);
                     model.set_clear(true);
                 }
@@ -171,39 +198,97 @@ impl Splash {
             line: Rc::default(),
             handle: Rc::new(RefCell::new(Some(handle))),
             ticker: Rc::new(RefCell::new(ticker)),
-            resolver,
         }
     }
 
-    /// Ask how to start. `snapshot_mb`: size of a usable snapshot, or none;
-    /// `reason`: why there is none. Resolves to `{ mode: "snapshot" | "scratch", remember }`.
-    pub fn choose(&self, snapshot_mb: Option<f64>, reason: Option<String>) -> js_sys::Promise {
-        let resolver = self.resolver.clone();
+    /// Show the boot menu (see `BootOptions`). Resolves to
+    /// `{ cpus, memoryMiB, remember }` when the countdown ends, or when the
+    /// user boots (Enter, or the button).
+    pub fn configure(&self, opts: JsValue) -> Result<js_sys::Promise, JsValue> {
+        let opts: BootOptions = serde_wasm_bindgen::from_value(opts)?;
+        let model = self.model;
+        let menu = Menu {
+            cpus: RwSignal::new(opts.cpus.value),
+            memory_mib: RwSignal::new(opts.memory_mib.value),
+            remember: RwSignal::new(opts.remember),
+            editing: RwSignal::new(opts.seconds <= 0.0),
+            left: RwSignal::new(opts.seconds),
+            opts,
+        };
+        let resolver: Rc<RefCell<Option<js_sys::Function>>> = Rc::default();
         let promise = js_sys::Promise::new(&mut |resolve, _reject| {
             *resolver.borrow_mut() = Some(resolve);
         });
-        self.model.choosing.set(Some(ChooserInfo { snapshot_mb, reason }));
-        promise
-    }
 
-    /// "scratch" (full boot, the default) or "snapshot" (resume).
-    pub fn set_mode(&self, mode: &str) {
-        let steps = if mode == "snapshot" { SNAPSHOT_STEPS } else { STEPS };
-        self.model.steps.set(steps);
-        self.model.times.set(vec![None; steps.len()]);
-        self.model.current.set(-1);
-        self.model.sub.set(0.0);
+        // The countdown, and the keys: Enter boots, any other key stops the
+        // countdown and opens the settings (a boot loader's "press any key").
+        let deadline = now_ms() + menu.opts.seconds * 1000.0;
+        let cleanup: Rc<RefCell<Vec<Box<dyn FnOnce()>>>> = Rc::default();
+        let finish: Rc<dyn Fn()> = {
+            let (menu, cleanup) = (menu.clone(), cleanup.clone());
+            Rc::new(move || {
+                let Some(resolve) = resolver.borrow_mut().take() else { return };
+                for f in cleanup.borrow_mut().drain(..) {
+                    f();
+                }
+                let choice = BootChoice {
+                    cpus: menu.cpus.get_untracked(),
+                    memory_mib: menu.memory_mib.get_untracked(),
+                    remember: menu.remember.get_untracked(),
+                };
+                model.menu.set(None);
+                model.on_boot.set_value(None);
+                model.t0.set_value(now_ms());
+                model.elapsed.set(0.0);
+                model.last_change.set(now_ms());
+                let _ = resolve.call1(&JsValue::NULL, &serde_wasm_bindgen::to_value(&choice).unwrap_or_default());
+            })
+        };
+        let tick = {
+            let (menu, finish) = (menu.clone(), finish.clone());
+            set_interval_with_handle(
+                move || {
+                    if menu.editing.get_untracked() {
+                        return;
+                    }
+                    let left = ((deadline - now_ms()) / 1000.0).max(0.0);
+                    menu.left.set(left);
+                    if left <= 0.0 {
+                        finish();
+                    }
+                },
+                Duration::from_millis(50),
+            )
+            .ok()
+        };
+        let keys = {
+            let (menu, finish) = (menu.clone(), finish.clone());
+            window_event_listener(ev::keydown, move |e| {
+                if e.key() == "Enter" {
+                    e.prevent_default();
+                    finish();
+                } else if !menu.editing.get_untracked() && !matches!(e.key().as_str(), "Shift" | "Control" | "Alt" | "Meta") {
+                    e.prevent_default();
+                    menu.editing.set(true);
+                }
+            })
+        };
+        cleanup.borrow_mut().push(Box::new(move || {
+            if let Some(t) = tick {
+                t.clear();
+            }
+            keys.remove();
+        }));
+        model.on_boot.set_value(Some(finish));
+        model.menu.set(Some(menu));
+        Ok(promise)
     }
 
     pub fn step(&self, id: &str) {
         self.model.step(id);
     }
 
-    pub fn progress(&self, frac: f64, detail: Option<String>) {
-        self.model.progress(frac, detail);
-    }
-
-    /// Raw serial console bytes: shown in the background log, scanned for steps.
+    /// Raw console bytes: shown in the background log, scanned for steps.
     pub fn log(&self, bytes: &[u8]) {
         let text = self.cleaner.borrow_mut().push(bytes);
         if text.is_empty() {
@@ -233,7 +318,7 @@ impl Splash {
 
     fn scan(&self, line: &str) {
         let current = self.model.current.get_untracked();
-        for step in self.model.steps.get_untracked().iter().skip((current + 1).max(0) as usize) {
+        for step in STEPS.iter().skip((current + 1).max(0) as usize) {
             if step.marker.is_some_and(|m| m(line)) {
                 self.model.step(step.id);
                 break;
@@ -252,8 +337,7 @@ impl Splash {
         }
         let t = model.secs();
         model.times.update(|times| times.iter_mut().for_each(|x| { x.get_or_insert(t); }));
-        model.current.set(model.steps.get_untracked().len() as i32);
-        model.sub.set(0.0);
+        model.current.set(STEPS.len() as i32);
         model.now_text.set(format!("Ready in {t:.1}s"));
         let handle = self.handle.clone();
         set_timeout(move || model.leaving.set(true), Duration::from_millis(600));
@@ -267,7 +351,92 @@ impl Splash {
     }
 }
 
-fn view_splash(m: Model, on_choice: Rc<dyn Fn(&'static str, bool)>) -> impl IntoView {
+fn view_menu(m: Model, menu: Menu) -> impl IntoView {
+    let boot = move |_| m.on_boot.with_value(|f| if let Some(f) = f { f() });
+    let configure = {
+        let menu = menu.clone();
+        move |_| menu.editing.set(true)
+    };
+    let defaults = {
+        let menu = menu.clone();
+        move |_| {
+            menu.cpus.set(menu.opts.cpus.default);
+            menu.memory_mib.set(menu.opts.memory_mib.default);
+        }
+    };
+    let summary = {
+        let menu = menu.clone();
+        move || format!("{} · {}", fmt_cpus(menu.cpus.get()), fmt_memory(menu.memory_mib.get()))
+    };
+    let seconds = menu.opts.seconds.max(0.001);
+    let countdown = {
+        let menu = menu.clone();
+        move || format!("width: {:.2}%", menu.left.get() / seconds * 100.0)
+    };
+    let left = {
+        let menu = menu.clone();
+        move || format!("Booting in {:.0}s", menu.left.get().ceil())
+    };
+    let knob = move |name: &'static str, k: Knob, value: RwSignal<f64>, fmt: fn(f64) -> String| {
+        let fixed = k.min >= k.max;
+        view! {
+            <label class="knob" class:fixed=fixed>
+                <span class="name">{name}</span>
+                <input type="range" min=k.min max=k.max step=k.step disabled=fixed
+                    prop:value=move || value.get().to_string()
+                    on:input=move |e| { if let Ok(v) = event_target_value(&e).parse() { value.set(v) } }/>
+                <output>{move || fmt(value.get())}</output>
+                <small>{k.note.clone()}</small>
+            </label>
+        }
+    };
+    let settings = {
+        let menu = menu.clone();
+        move || {
+            view! {
+                <div class="settings">
+                    {knob("CPUs", menu.opts.cpus.clone(), menu.cpus, fmt_cpus)}
+                    {knob("Memory", menu.opts.memory_mib.clone(), menu.memory_mib, fmt_memory)}
+                    <label class="remember">
+                        <input type="checkbox" prop:checked=move || menu.remember.get()
+                            on:change=move |e| menu.remember.set(event_target_checked(&e))/>
+                        " Remember for the next boots"
+                    </label>
+                </div>
+            }
+        }
+    };
+    let editing = menu.editing;
+    view! {
+        <div class="menu" class:editing=move || editing.get()>
+            <div class="entry">
+                <span class="os">{menu.opts.label.clone()}</span>
+                <b class="machine">{summary}</b>
+            </div>
+            <Show when=move || editing.get() fallback=move || view! {
+                <div class="countdown"><i style=countdown.clone()></i></div>
+            }>
+                {settings.clone()}
+            </Show>
+            <div class="actions">
+                <Show when=move || !editing.get() fallback=move || view! {
+                    <span class="hint-keys">"Enter to boot"</span>
+                }>
+                    <span class="left">{left.clone()}</span>
+                </Show>
+                <Show when=move || !editing.get()>
+                    <button type="button" class="ghost" on:click=configure.clone()>"Configure"<kbd>"any key"</kbd></button>
+                </Show>
+                <Show when=move || editing.get()>
+                    <button type="button" class="ghost" on:click=defaults.clone()>"Defaults"</button>
+                </Show>
+                <button type="button" class="primary" on:click=boot>"Boot"<kbd>"⏎"</kbd></button>
+            </div>
+        </div>
+    }
+}
+
+fn view_splash(m: Model) -> impl IntoView {
     let log_ref = NodeRef::<leptos::html::Pre>::new();
     // Keep the background log scrolled to the end.
     Effect::new(move |_| {
@@ -284,12 +453,11 @@ fn view_splash(m: Model, on_choice: Rc<dyn Fn(&'static str, bool)>) -> impl Into
         }
     };
     let pct = move || {
-        let p = ((m.current.get() as f64 + m.sub.get()) / m.steps.get().len() as f64).clamp(0.0, 1.0);
+        let p = (m.current.get() as f64 / STEPS.len() as f64).clamp(0.0, 1.0);
         format!("width: {:.1}%", p * 100.0)
     };
     let steps = move || {
-        m.steps
-            .get()
+        STEPS
             .iter()
             .enumerate()
             .map(|(i, s)| {
@@ -308,37 +476,6 @@ fn view_splash(m: Model, on_choice: Rc<dyn Fn(&'static str, bool)>) -> impl Into
             })
             .collect_view()
     };
-    let remember = NodeRef::<leptos::html::Input>::new();
-    let on_choice = StoredValue::new_local(on_choice);
-    let pick = move |mode: &'static str| {
-        move |_| {
-            let remembered = remember.get().is_some_and(|el| el.checked());
-            on_choice.with_value(|f| f(mode, remembered));
-        }
-    };
-    let chooser = move |info: ChooserInfo| {
-        let available = info.snapshot_mb.is_some();
-        let snapshot_detail = match (info.snapshot_mb, info.reason.clone()) {
-            (Some(mb), _) => format!("Ready in seconds · {mb:.0} MB to download"),
-            (None, Some(r)) => r,
-            (None, None) => "No snapshot for this system".into(),
-        };
-        view! {
-            <div class="chooser">
-                <p class="ask">"How do you want to start?"</p>
-                <button class="choice" class:primary=available type="button" disabled=!available on:click=pick("snapshot")>
-                    <b>"Resume from snapshot"</b>
-                    <span>{snapshot_detail}</span>
-                </button>
-                <button class="choice" class:primary=!available type="button" on:click=pick("scratch")>
-                    <b>"Boot from scratch"</b>
-                    <span>"Full boot, about 2 minutes · watch it happen"</span>
-                </button>
-                <label class="remember"><input type="checkbox" node_ref=remember/>" Remember my choice"</label>
-            </div>
-        }
-    };
-
     view! {
         <div id="splash" role="status" aria-live="polite"
             class:clear=move || m.clear.get()
@@ -351,8 +488,8 @@ fn view_splash(m: Model, on_choice: Rc<dyn Fn(&'static str, bool)>) -> impl Into
                     <span class="logo" inner_html=SNOWFLAKE></span>
                     <h1>"nixontab"<small>"NixOS, in a tab"</small></h1>
                 </div>
-                {move || match m.choosing.get() {
-                    Some(info) => chooser(info).into_any(),
+                {move || match m.menu.get() {
+                    Some(menu) => view_menu(m, menu).into_any(),
                     None => view! {
                         <div class="bar"><i style=pct></i></div>
                         <div class="row">

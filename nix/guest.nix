@@ -81,10 +81,8 @@ in
   systemd.services."console-getty".enable = false;
 
   # --- Nix ------------------------------------------------------------------
-  nix.settings = {
-    experimental-features = [ "nix-command" "flakes" ];
-    sandbox = false; # to verify under unkernel; namespaces are there
-  };
+  # The build sandbox works (namespaces): unlike under v86, keep it on.
+  nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
   # --- Slim down: every service is boot time --------------------------------
   documentation.enable = false;

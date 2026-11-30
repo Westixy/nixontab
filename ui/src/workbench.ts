@@ -125,7 +125,6 @@ export async function startWorkbench(container: HTMLElement, vm: Vm, hooks: Work
         'workbench.colorTheme': 'Default Dark Modern',
         'workbench.startupEditor': 'none',
         'window.title': 'nixontab${separator}${activeEditorShort}',
-        'files.exclude': { '**/.nixontab-exec-*': true },
         'terminal.integrated.tabs.enabled': false,
         'terminal.integrated.fontFamily': "'JetBrains Mono', 'Cascadia Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace",
         'editor.fontFamily': "'JetBrains Mono', 'Cascadia Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace"

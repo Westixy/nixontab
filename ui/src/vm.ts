@@ -46,8 +46,6 @@ export interface Vm {
   exec(command: string, opts?: { cwd?: string; timeoutMs?: number; maxOutput?: number }): Promise<ExecResult>
 }
 
-export type BootMode = 'scratch' | 'snapshot'
-
 const HISTORY_MAX = 512 * 1024
 const BASH = '/run/current-system/sw/bin/bash'
 /**
@@ -59,25 +57,86 @@ export const AS_ROOT = {
   env: { PATH: '/run/wrappers/bin:/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin' }
 } as const
 const DISK_LOCK = 'nixontab-kwdata'
+const SETTINGS_KEY = 'nixontab.vm.settings'
+/** The kernel's memory is wasm32: 4 GiB at most (a memory64 build would lift it). */
+const MEMORY_MAX_MIB = 4096
 
-export async function startVm(_mode: BootMode, hooks: { onStep?: (id: string) => void } = {}): Promise<Vm> {
+/** The machine the boot menu configures. */
+export interface Settings { cpus: number; memoryMiB: number }
+/** One knob of the boot menu: its bounds on this device, and why. */
+export interface Knob { min: number; max: number; step: number; value: number; default: number; note: string }
+
+export interface Prepared {
+  unkernel: any
+  /** What the boot menu offers (Splash.configure()). */
+  menu: { cpus: Knob; memoryMiB: Knob; remember: boolean; label: string }
+}
+
+/**
+ * Load unkernel and work out what this device can give the VM: CPUs (shared
+ * memory needs a cross-origin isolated page) and memory (what the device
+ * reports, at most half of it; wasm32's 4 GiB). Starts from the choice
+ * remembered last time, if any.
+ */
+export async function prepareVm(): Promise<Prepared> {
   const url = new URL('vendor/unkernel/dist/web.mjs', document.baseURI).href
-  const unkernel = await import(/* @vite-ignore */ url)
+  const [unkernel, manifest] = await Promise.all([
+    import(/* @vite-ignore */ url),
+    fetch('guest/manifest.json').then((r) => r.json()).catch(() => null)
+  ])
   const support = await unkernel.checkSupport()
   if (!support.ok) throw new Error(`this browser cannot run unkernel: ${support.problems.join(', ')}`)
 
+  const cores = navigator.hardwareConcurrency || 1
+  const cpus: Knob = crossOriginIsolated
+    ? { min: 1, max: cores, step: 1, value: 0, default: Math.max(1, Math.min(4, cores - 1)),
+        note: `${cores} logical cores here; by default one is left for the page` }
+    : { min: 1, max: 1, step: 1, value: 1, default: 1,
+        note: 'one CPU: several need a cross-origin isolated page (COOP/COEP)' }
+
+  const deviceGiB: number | undefined = (navigator as any).deviceMemory
+  const auto = unkernel.autoMemoryMiB() as { mib: number }
+  const max = Math.min(MEMORY_MAX_MIB, deviceGiB ? Math.max(512, deviceGiB * 1024 / 2) : MEMORY_MAX_MIB)
+  const memoryMiB: Knob = {
+    min: 512, max, step: 256, value: 0, default: Math.min(auto.mib, max),
+    note: deviceGiB
+      ? `device reports ${deviceGiB} GB: up to half of it, 4 GiB at most (wasm32)`
+      : '4 GiB at most (wasm32 kernel)'
+  }
+
+  let saved: Partial<Settings> | null = null
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') } catch {}
+  const pick = (k: Knob, v: number | undefined) =>
+    Math.min(k.max, Math.max(k.min, Math.round((v ?? k.default) / k.step) * k.step))
+  cpus.value = pick(cpus, saved?.cpus)
+  memoryMiB.value = pick(memoryMiB, saved?.memoryMiB)
+
+  const version = /nixos-system-[^-]+-(\d+\.\d+)/.exec(manifest?.toplevel ?? '')?.[1]
+  return { unkernel, menu: { cpus, memoryMiB, remember: saved != null, label: `NixOS${version ? ` ${version}` : ''} · aarch64` } }
+}
+
+/** Keep (or forget) the boot menu's choice for the next boots. */
+export function rememberSettings(settings: Settings | null) {
+  try {
+    if (settings) localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+    else localStorage.removeItem(SETTINGS_KEY)
+  } catch {}
+}
+
+export async function startVm(prepared: Prepared, settings: Settings, hooks: { onStep?: (id: string) => void } = {}): Promise<Vm> {
+  const { unkernel } = prepared
   // The data disk (the root's changes) is one tab's at a time: hold a lock
   // for the page's life; without it, run on a throwaway copy in memory.
   const persistence = await holdLock(DISK_LOCK) ? 'opfs' : 'memory'
   const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`
-  // Several CPUs need shared memory, so a cross-origin isolated page
-  // (nixontabd sends COOP/COEP).
-  const cpus = crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1
 
   hooks.onStep?.('linux')
   const kernel: Kernel = await unkernel.createKernel({
     worker: true,
-    cpus,
+    cpus: settings.cpus,
+    memoryMiB: settings.memoryMiB,
+    // If the browser cannot allocate that much, smaller sizes, as unkernel's own default.
+    memoryFallbackMiB: (unkernel.DEFAULT_MEMORY_FALLBACK_MIB as number[]).filter((m) => m < settings.memoryMiB),
     distro: new URL('guest/nixos.erofs', document.baseURI).href,
     disks: [persistence === 'opfs'
       ? { kind: 'data', template: 'bundled', backend: 'opfs' }
