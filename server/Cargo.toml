@@ -1,0 +1,21 @@
+[package]
+name = "nixontabd"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "nixontab server: static site, WISP relay for the VM's network, LLM relay"
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+tower-http = { version = "0.7.1", features = ["fs", "trace"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "signal"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
+clap = { version = "=4.6.7", features = ["derive", "env"] }
+futures-util = "0.3.34"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+bytes = "1"
+ipnet = "2"
+
+[profile.release]
+lto = true

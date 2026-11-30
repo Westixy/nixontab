@@ -1,0 +1,212 @@
+//! WISP v1 server: the VM's TCP connections, multiplexed over one WebSocket.
+//! v86's network adapter (`relay_url: "ws://…/wisp/"`) runs a small TCP/IP
+//! stack in the browser and hands each guest connection to us as a stream.
+//!
+//! Frame: `u8 type | u32 stream id (LE) | payload`
+//!   0x01 CONNECT  `u8 stream type (1 = TCP) | u16 port (LE) | hostname`
+//!   0x02 DATA     bytes
+//!   0x03 CONTINUE `u32 buffer remaining (LE)` (flow control, server → client)
+//!   0x04 CLOSE    `u8 reason`
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::ws::{Message, WebSocket};
+use bytes::{BufMut, Bytes, BytesMut};
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+
+use crate::policy::Egress;
+
+const CONNECT: u8 = 0x01;
+const DATA: u8 = 0x02;
+const CONTINUE: u8 = 0x03;
+const CLOSE: u8 = 0x04;
+
+const TCP: u8 = 0x01;
+
+// Close reasons.
+const VOLUNTARY: u8 = 0x02;
+const NETWORK_ERROR: u8 = 0x03;
+const INVALID: u8 = 0x41;
+const UNREACHABLE: u8 = 0x42;
+const TIMEOUT: u8 = 0x43;
+const REFUSED: u8 = 0x44;
+const BLOCKED: u8 = 0x48;
+const THROTTLED: u8 = 0x49;
+
+/// Packets the client may send per stream before waiting for a CONTINUE.
+const BUFFER: u32 = 128;
+const MAX_STREAMS: usize = 128;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn frame(kind: u8, stream: u32, payload: &[u8]) -> Message {
+    let mut b = BytesMut::with_capacity(5 + payload.len());
+    b.put_u8(kind);
+    b.put_u32_le(stream);
+    b.put_slice(payload);
+    Message::Binary(b.freeze())
+}
+
+fn close(stream: u32, reason: u8) -> Message {
+    frame(CLOSE, stream, &[reason])
+}
+
+pub async fn serve(socket: WebSocket, egress: Arc<Egress>) {
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
+
+    // Single writer to the WebSocket.
+    let writer = tokio::spawn(async move {
+        while let Some(msg) = out_rx.recv().await {
+            if ws_tx.send(msg).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let _ = out_tx.send(frame(CONTINUE, 0, &BUFFER.to_le_bytes()));
+    let mut streams: HashMap<u32, mpsc::UnboundedSender<Bytes>> = HashMap::new();
+
+    while let Some(Ok(msg)) = ws_rx.next().await {
+        let Message::Binary(buf) = msg else { continue };
+        if buf.len() < 5 {
+            continue;
+        }
+        let kind = buf[0];
+        let stream = u32::from_le_bytes([buf[1], buf[2], buf[3], buf[4]]);
+        let payload = buf.slice(5..);
+        match kind {
+            CONNECT => {
+                if streams.len() >= MAX_STREAMS {
+                    let _ = out_tx.send(close(stream, THROTTLED));
+                    continue;
+                }
+                if payload.len() < 3 || payload[0] != TCP {
+                    let _ = out_tx.send(close(stream, INVALID)); // UDP: DNS goes over DoH
+                    continue;
+                }
+                let port = u16::from_le_bytes([payload[1], payload[2]]);
+                let host = String::from_utf8_lossy(&payload[3..]).into_owned();
+                let (data_tx, data_rx) = mpsc::unbounded_channel();
+                streams.insert(stream, data_tx);
+                tokio::spawn(run_stream(stream, host, port, data_rx, out_tx.clone(), egress.clone()));
+            }
+            DATA => {
+                if let Some(tx) = streams.get(&stream) {
+                    if tx.send(payload).is_err() {
+                        streams.remove(&stream);
+                    }
+                }
+            }
+            CLOSE => {
+                streams.remove(&stream); // dropping the sender ends the stream
+            }
+            _ => {}
+        }
+        streams.retain(|_, tx| !tx.is_closed());
+    }
+    drop(streams);
+    drop(out_tx);
+    let _ = writer.await;
+}
+
+async fn run_stream(
+    stream: u32,
+    host: String,
+    port: u16,
+    mut data_rx: mpsc::UnboundedReceiver<Bytes>,
+    out: mpsc::UnboundedSender<Message>,
+    egress: Arc<Egress>,
+) {
+    if !egress.port_allowed(port) {
+        tracing::info!(stream, %host, port, "wisp: blocked port");
+        let _ = out.send(close(stream, BLOCKED));
+        return;
+    }
+    // Resolve, then check every address: a public name may point inside.
+    let addrs: Vec<_> = match tokio::net::lookup_host((host.as_str(), port)).await {
+        Ok(a) => a.collect(),
+        Err(_) => {
+            let _ = out.send(close(stream, UNREACHABLE));
+            return;
+        }
+    };
+    let allowed: Vec<_> = addrs.into_iter().filter(|a| egress.addr_allowed(a.ip())).collect();
+    if allowed.is_empty() {
+        tracing::info!(stream, %host, port, "wisp: blocked destination");
+        let _ = out.send(close(stream, BLOCKED));
+        return;
+    }
+    let tcp = match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&allowed[..])).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+            let _ = out.send(close(stream, REFUSED));
+            return;
+        }
+        Ok(Err(_)) => {
+            let _ = out.send(close(stream, UNREACHABLE));
+            return;
+        }
+        Err(_) => {
+            let _ = out.send(close(stream, TIMEOUT));
+            return;
+        }
+    };
+    let _ = tcp.set_nodelay(true);
+    tracing::debug!(stream, %host, port, "wisp: connected");
+    let (mut rd, mut wr) = tcp.into_split();
+
+    // remote → client
+    let out_rd = out.clone();
+    let mut reader = tokio::spawn(async move {
+        let mut buf = vec![0u8; 32 * 1024];
+        loop {
+            match rd.read(&mut buf).await {
+                Ok(0) => return VOLUNTARY,
+                Ok(n) => {
+                    if out_rd.send(frame(DATA, stream, &buf[..n])).is_err() {
+                        return VOLUNTARY;
+                    }
+                }
+                Err(_) => return NETWORK_ERROR,
+            }
+        }
+    });
+
+    // client → remote (with flow control), until either side closes
+    let mut since_continue = 0u32;
+    loop {
+        tokio::select! {
+            data = data_rx.recv() => match data {
+                Some(bytes) => {
+                    if wr.write_all(&bytes).await.is_err() {
+                        reader.abort();
+                        let _ = out.send(close(stream, NETWORK_ERROR));
+                        return;
+                    }
+                    since_continue += 1;
+                    if since_continue >= BUFFER / 2 {
+                        since_continue = 0;
+                        let _ = out.send(frame(CONTINUE, stream, &BUFFER.to_le_bytes()));
+                    }
+                }
+                None => {
+                    // The client closed the stream: tear down, nothing to report.
+                    reader.abort();
+                    let _ = wr.shutdown().await;
+                    return;
+                }
+            },
+            done = &mut reader => {
+                // The remote closed (or failed): tell the client.
+                let _ = wr.shutdown().await;
+                let _ = out.send(close(stream, done.unwrap_or(NETWORK_ERROR)));
+                return;
+            }
+        }
+    }
+}

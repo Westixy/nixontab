@@ -1,0 +1,24 @@
+[package]
+name = "nixontab-agent"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "nixontab's in-browser agent: Rig + Claude, running in a Web Worker, acting on the v86 VM"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rig = { version = "=0.47.1", default-features = false, features = ["agent", "reqwest"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde-wasm-bindgen = "0.6"
+thiserror = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
