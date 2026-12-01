@@ -7,12 +7,12 @@
 <!-- index -->
 - L19: TL;DR
 - L27: Technical documentation
-- L59: Dependencies
-- L66: Known problems
-- L78: TODO
-- L87: Tests
-  - L89: Covered
-  - L104: Not covered
+- L63: Dependencies
+- L70: Known problems
+- L82: TODO
+- L91: Tests
+  - L93: Covered
+  - L108: Not covered
 
 <!-- /index -->
 
@@ -47,6 +47,10 @@ browser ──HTTP── nixontabd ──WebSocket── the page ──kernel.c
 - Its responses get `Cross-Origin-Embedder-Policy: require-corp` and
   `Cross-Origin-Resource-Policy: cross-origin` (the page is cross-origin
   isolated: a frame must allow it), not the site's COOP.
+- An app that refuses frames (IronClaw: `X-Frame-Options: DENY`, CSP
+  `frame-ancestors 'none'`) is framable by the user's page only: the proxy
+  removes `X-Frame-Options` and sets `frame-ancestors` to the site's origin
+  (any other site still cannot frame it).
 - The page: `PortProxy.service(port)` (one per port, reused);
   `nixontab.openGuestPort(port, { title?, path? })` (devtools for now) opens
   a window: an address bar (reload, open in a new tab) over an iframe

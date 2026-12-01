@@ -104,8 +104,9 @@ for (const id of index.modules) {
 // The loader adapts them to exactly today's catalogue, and keeps the manifests.
 const fromDisk = (p) => Promise.resolve(read(path.join(dir, p)));
 const catalog = await loadCatalogFrom(fromDisk);
-// Help texts may be reworded since; everything else (ids, fields, secrets' names, labels) is as frozen.
-const noHelp = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === "help" ? undefined : x)));
+// Texts shown to the user (labels, help, placeholders) may be reworded since; the
+// structure (ids, fields, types, options' values, secrets' names) is as frozen.
+const noHelp = (v) => JSON.parse(JSON.stringify(v, (k, x) => (["help", "label", "placeholder"].includes(k) ? undefined : x)));
 assert.deepEqual(noHelp({ version: catalog.version, modules: catalog.modules }), noHelp(read(path.join(root, "tests/fixtures/catalog-v1.json"))), "the adapted catalogue differs from catalog-v1.json");
 assert.deepEqual(catalog.manifests.map((m) => m.id), index.modules, "the manifests keep index.json's order");
 assert.ok(catalog.manifests.every((m) => !("$schema" in m)), "the manifests without $schema");

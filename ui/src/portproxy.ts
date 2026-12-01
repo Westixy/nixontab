@@ -98,8 +98,12 @@ export class PortProxy {
   }
 }
 
-/** A window's content: the guest service in a frame, with its address, reload and "open in a tab". */
-export function mountGuestService(body: HTMLElement, service: Promise<GuestService>, path = '/', labels = { reload: 'Reload', tab: 'Open in a new tab' }) {
+/**
+ * A window's content: the guest service in a frame, with its address, reload and
+ * "open in a tab". `target`: the service, or the service and the path to open
+ * (known once it is started: IronClaw's login).
+ */
+export function mountGuestService(body: HTMLElement, target: Promise<GuestService | { service: GuestService; path: string }>, path = '/', labels = { reload: 'Reload', tab: 'Open in a new tab' }) {
   body.classList.add('nx-guest')
   const bar = document.createElement('div')
   bar.className = 'nx-guest-bar'
@@ -113,8 +117,9 @@ export function mountGuestService(body: HTMLElement, service: Promise<GuestServi
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals')
   frame.setAttribute('referrerpolicy', 'no-referrer')
   body.append(bar, frame)
-  service.then((s) => {
-    const src = new URL(path.replace(/^\/+/, ''), s.url).href
+  target.then((t) => {
+    const s = 'service' in t ? t.service : t
+    const src = new URL(('service' in t ? t.path : path).replace(/^\/+/, ''), s.url).href
     addr.textContent = `localhost:${s.port}${new URL(src).pathname}`
     tab.href = src
     frame.src = src

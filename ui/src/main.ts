@@ -12,6 +12,7 @@ import { loadShell } from './shell'
 import { WindowManager } from './wm'
 import { mountForest } from './forest'
 import { PortProxy, mountGuestService } from './portproxy'
+import { startIronClaw } from './ironclaw'
 import './wm.css'
 
 const shell = await loadShell()
@@ -160,11 +161,24 @@ wm.register({
   // Connexions, where the user adds what they need (lean-image.md).
   mount: (body) => { startDesk(body, shell, { ...ctx, ui: 'user', ...(prepared.variant === 'lean' ? { startSettings: { section: 'connections' as const } } : {}) }) }
 }, true)
+// The guest's web servers, each on its own origin, in a window (port-proxy.md).
+const ports = new PortProxy(vm.kernel, prepared.vault)
+const guestLabels = fr ? { reload: 'Recharger', tab: 'Ouvrir dans un nouvel onglet' } : undefined
+// Baloo: IronClaw's WebUI in the VM when the assistant's engine is IronClaw
+// (module-architecture.md, "agent engines"), else the page's agent (to retire).
+const balooEngine = prepared.vault.modules()
+  .then((m) => String(((m as any)?.assistant?.values?.engine) ?? 'claude')).catch(() => 'claude')
 wm.register({
   id: 'baloo', title: 'Baloo', dock: true,
-  mount: (body) => { body.classList.add('nx-agent-host'); 
+  mount: async (body) => {
+    if (await balooEngine === 'ironclaw') {
+      mountGuestService(body, startIronClaw(vm, ports), '/', guestLabels)
+      return
+    }
+    body.classList.add('nx-agent-host')
     // Kept reachable for the page's life: wasm-bindgen frees (and unmounts) a view JS drops.
-    ;(window as any).nixontab.balooView = new shell.AgentView(body, agentBridge) }
+    ;(window as any).nixontab.balooView = new shell.AgentView(body, agentBridge)
+  }
 }, true)
 wm.register({
   id: 'terminal', title: fr ? 'Terminal' : 'Terminal', glass: true,
@@ -182,14 +196,11 @@ wm.register({
 }, ui === 'code')
 void vm.booted.then(() => wm.setState(vm.persistence === 'memory' ? 'throwaway' : 'ready'))
 ;(window as any).nixontab.wm = wm
-// The guest's web servers, each on its own origin, in a window (port-proxy.md).
-const ports = new PortProxy(vm.kernel, prepared.vault)
 const openGuestPort = (port: number, opts: { title?: string; path?: string } = {}) => {
   const id = `guest:${port}`
   wm.register({
     id, title: opts.title ?? `localhost:${port}`,
-    mount: (body) => mountGuestService(body, ports.service(port), opts.path,
-      fr ? { reload: 'Recharger', tab: 'Ouvrir dans un nouvel onglet' } : undefined)
+    mount: (body) => mountGuestService(body, ports.service(port), opts.path, guestLabels)
   })
   return wm.open(id)
 }

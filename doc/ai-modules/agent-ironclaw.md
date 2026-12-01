@@ -1,6 +1,6 @@
 # IronClaw
 
-**Status:** partial (in the terminal of the code interface; not yet a service with its WebUI)
+**Status:** partial (its WebUI is Baloo's window when the assistant's engine is IronClaw; Baloo's persona not handed to it yet)
 **Type:** `agent`
 **Scope:** user
 **Code:** none yet
@@ -10,12 +10,12 @@
 - L22: TL;DR
 - L29: Parameters
 - L37: Technical documentation
-- L72: Dependencies
-- L77: Known problems
-- L82: TODO
-- L88: Tests
-  - L90: Covered
-  - L96: Not covered
+- L92: Dependencies
+- L97: Known problems
+- L102: TODO
+- L109: Tests
+  - L111: Covered
+  - L117: Not covered
 
 <!-- /index -->
 
@@ -52,9 +52,29 @@ ships an `aarch64-unknown-linux-musl` static binary.
   holds the placeholder. The user's own configuration is never touched.
 - Use: `ironclaw repl` (interactive), `ironclaw run --message "…"` (one turn).
 
-**Planned (decided 2026-12-01: the engine for the non-technical user,
-module-architecture.md "agent engines")**: a service with its WebUI, shown in
-a window of the Bureau through the port proxy (`vm.fetch`).
+**Baloo's window (done 2026-12-01, `ui/src/ironclaw.ts`, `ui/src/main.ts`)**:
+with the assistant's engine set to IronClaw (Réglages › Assistant, applied at
+the next start), Baloo's window starts `ironclaw serve --host 127.0.0.1 --port
+3000` in the VM if nothing answers there (detached, from the home, its log in
+`~/.cache/ironclaw-serve.log`), reads its login token from
+`~/.ironclaw/reborn/webui-token` (made by its onboarding; at least 32 bytes,
+it is also its session-signing key) and opens `/login?token=…` through the
+port proxy. IronClaw refuses frames (`X-Frame-Options: DENY`, CSP
+`frame-ancestors 'none'`): the proxy drops the first and sets the second to
+the user's page only (port-proxy.md). Tested: `tests/ui-baloo.mjs`.
+
+**Findings for the persona (to do)**: IronClaw reads `SOUL.md`, `AGENTS.md`,
+`USER.md`, `IDENTITY.md`, `SYSTEM.md`, `MEMORY.md`, `HEARTBEAT.md`,
+`BOOTSTRAP.md` from its workspace, kept in its database
+(`~/.ironclaw/reborn/local-dev/reborn-local-dev.db`, written through its
+workspace operations: write, append, patch, import, profile_update), not as
+plain files; its base prompt is `local-dev/system/prompts/default-system.md`
+("You are IronClaw Agent…"), written at start. Handing it Baloo's character
+sheet (`~/.session-config/personality.md`) and the directives means using
+that workspace API (its HTTP API or a CLI path), to find.
+
+**Was planned**: a service with its WebUI, shown in a window of the Bureau
+through the port proxy.
 
 - `ironclaw serve` (`--host`, `--port`, or `[webui].listen_host` /
   `listen_port`): 127.0.0.1:3000 by default. Login with a bearer token
@@ -81,7 +101,8 @@ a window of the Bureau through the port proxy (`vm.fetch`).
 
 ## TODO
 
-- Its WebUI as a page view: the port proxy, see [vm-runtime.md](../functionnalities/vm-runtime.md#todo).
+- Baloo's persona and the directives into its workspace (findings above).
+- Make it the default engine once the persona is in.
 - A module (persona, MCP tools).
 - Its INFO logs ignore `RUST_LOG` (cosmetic).
 

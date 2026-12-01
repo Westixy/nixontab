@@ -230,6 +230,7 @@ pub async fn middleware(State(state): State<AppState>, req: Request, next: Next)
     let Some(proxy) = proxy.filter(|p| p.port == port) else {
         return (StatusCode::NOT_FOUND, "nixontab: no such guest service (closed, or the tab is gone)\n").into_response();
     };
+    let secure = req.headers().get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
     let mut resp = match forward(&proxy, req).await {
         Ok(r) => r,
         Err(e) => bad_gateway(&e),
@@ -238,7 +239,29 @@ pub async fn middleware(State(state): State<AppState>, req: Request, next: Next)
     let h = resp.headers_mut();
     h.insert("cross-origin-embedder-policy", HeaderValue::from_static("require-corp"));
     h.insert("cross-origin-resource-policy", HeaderValue::from_static("cross-origin"));
+    // An app that refuses frames (X-Frame-Options, CSP frame-ancestors: IronClaw's
+    // WebUI) may be framed by the user's own page, and only by it.
+    let site = host.as_deref().and_then(|h| h.split_once('.')).map(|(_, rest)| format!("{}://{rest}", if secure { "https" } else { "http" }));
+    if let Some(site) = site {
+        h.remove("x-frame-options");
+        let csp: Vec<HeaderValue> = h.get_all("content-security-policy").iter().cloned().collect();
+        h.remove("content-security-policy");
+        for v in csp {
+            let rewritten = v.to_str().map(|s| frame_ancestors(s, &site)).unwrap_or_default();
+            if let Ok(v) = HeaderValue::from_str(&rewritten) {
+                h.append("content-security-policy", v);
+            }
+        }
+    }
     resp
+}
+
+/// A CSP with its frame-ancestors (if any) set to the site's origin only.
+fn frame_ancestors(csp: &str, site: &str) -> String {
+    csp.split(';')
+        .map(|d| if d.trim_start().to_ascii_lowercase().starts_with("frame-ancestors") { format!(" frame-ancestors {site}") } else { d.to_owned() })
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 async fn forward(proxy: &Proxy, mut req: Request) -> Result<Response, String> {
@@ -284,5 +307,8 @@ mod tests {
         assert!(is_ip("127.0.0.1:8080") && is_ip("[::1]:8080") && is_ip("10.0.0.1"));
         assert!(!is_ip("localhost:8080") && !is_ip("nixontab.example"));
         assert_eq!(proxy_host("localhost:8080", 3000, t), format!("p3000-{t}.localhost:8080"));
+        assert_eq!(frame_ancestors("default-src 'self'; frame-ancestors 'none'; base-uri 'self'", "https://mowgli.example"),
+            "default-src 'self'; frame-ancestors https://mowgli.example; base-uri 'self'");
+        assert_eq!(frame_ancestors("default-src 'self'", "https://x"), "default-src 'self'");
     }
 }

@@ -36,23 +36,23 @@
       "kind": "value",
       "type": "select",
       "label": {
-        "en": "Engine",
-        "fr": "Moteur"
+        "en": "Engine (applied at the next start)",
+        "fr": "Moteur (appliqué au prochain démarrage)"
       },
       "default": "claude",
       "options": [
         {
           "value": "claude",
           "label": {
-            "en": "Claude (Anthropic)",
-            "fr": "Claude (Anthropic)"
+            "en": "Claude (in this tab)",
+            "fr": "Claude (dans cet onglet)"
           }
         },
         {
           "value": "ironclaw",
           "label": {
-            "en": "IronClaw (soon)",
-            "fr": "IronClaw (bientôt)"
+            "en": "IronClaw (in your machine: memory, routines)",
+            "fr": "IronClaw (dans ta machine : mémoire, routines)"
           }
         }
       ]

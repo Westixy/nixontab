@@ -13,9 +13,9 @@
 - L123: Dependencies
 - L128: Known problems
 - L132: TODO
-- L174: Tests
-  - L176: Covered
-  - L180: Not covered
+- L178: Tests
+  - L180: Covered
+  - L184: Not covered
 
 <!-- /index -->
 
@@ -152,8 +152,12 @@ revisit if needed:
   settings (himalaya: `folder list`), the reason folded under "Details".
   Tested: `tests/ui-connections.mjs` (Chromium, the VM, 9 checks). The
   configuration is still keyed by legacy ids (`/api/modules`).
-- **Next steps, in order**: B. Baloo is IronClaw's window (`ironclaw serve`
-  through the port proxy); C. settings on the server (below); D. onboarding;
+- **Step B, Baloo on IronClaw (done 2026-12-01, but the persona)**: with the
+  assistant's engine set to IronClaw, Baloo's window is IronClaw's WebUI,
+  started in the VM and opened through the port proxy, logged in
+  (agent-ironclaw.md). Left: Baloo's persona in IronClaw's workspace, then
+  IronClaw as the default engine and the page's agent retired.
+- **Next steps, in order**: C. settings on the server (below); D. onboarding;
   E. the Courrier space; F. visible states, the design system, admin.
 - **Settings on the server**: the user's profile on the server with one
   versioned settings schema and migrations, localStorage as a cache (Machine
