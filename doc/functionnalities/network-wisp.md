@@ -9,10 +9,10 @@
 - L26: Technical documentation
 - L54: Dependencies
 - L58: Known problems
-- L67: TODO
-- L72: Tests
-  - L74: Covered
-  - L83: Not covered
+- L72: TODO
+- L77: Tests
+  - L79: Covered
+  - L88: Not covered
 
 <!-- /index -->
 
@@ -59,15 +59,20 @@ link-local and metadata addresses and port 25. One reserved address,
 
 - No IPv6, no UDP (DNS goes over unkernel's resolver), no inbound connections.
 - No byte quota or rate limit on egress (only connections per user and
-  streams per connection); no idle timeout on streams.
+  streams per connection). A stream idle 30 minutes both ways is closed
+  (`IDLE`, CLOSE 0x43): an idle SSH session needs keepalives
+  (`ServerAliveInterval`).
 - Behind 1:1 NAT the host's public address is not on an interface: give it
   with `--wisp-deny`.
-- Grants last 24 h and travel in the WebSocket's URL (reverse-proxy logs).
+- Grants last 24 h. The page's travels as a cookie (`nixontab-grant`,
+  HttpOnly, SameSite=Strict, `Path=/wisp/`, set by `POST /api/llm/grant`),
+  never in the URL; `?grant=` remains for clients that are not a browser
+  (tests). One cookie per browser: the latest tab's grant (same user).
 
 ## TODO
 
 - Per-user egress policy and accounting (bytes, rate).
-- Idle timeout on streams.
+- Byte quotas per user.
 
 ## Tests
 

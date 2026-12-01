@@ -171,6 +171,7 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
     register: (u: string, p: string) => vault.register(u, p),
     login: async (u: string, p: string) => { await vault.login(u, p); await leave() },
     logout: async () => { await vault.logout(); await leave() },
+    changePassword: (current: string, next: string) => vault.changePassword(current, next),
     githubStart: () => new Promise<{ code: string; url: string }>((resolve, reject) => {
       github = vault.connectGitHub((code, url) => resolve({ code, url }))
       github.catch(reject)

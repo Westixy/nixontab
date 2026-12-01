@@ -137,7 +137,7 @@ A test deployment runs on a VPS (described generically; details in
    `--site`, `--state` (keep it across deploys: it holds the users and the
    server's age key) and `--admin`; create the admin once with
    `--create-user`.
-   Use `deploy/nixontab.service` (a dedicated user, hardened) with
+   Use `deploy/nixontab.service` (a dedicated user, hardened; `deploy/redeploy.sh` installs it) with
    `--behind-proxy`.
 4. Put a reverse proxy (Caddy) in front for TLS **and basic auth**: `/wisp/`
    needs a grant, but anyone can make an anonymous user and get one. The

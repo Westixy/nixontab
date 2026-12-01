@@ -82,23 +82,24 @@ Côté VM et assistant (C-H1…C-L*) : volontairement non traité dans ce lot.
 | F-06 | ✅ corrigé | grants purgés à l'insertion, 8 par utilisateur, clés ≤ 1 KiB |
 | F-07 | ✅ corrigé | Argon2 en `spawn_blocking`, 2 simultanés ; login limité (10 / 10 min par IP et par nom) |
 | F-08 | ✅ corrigé | 30 nouveaux anonymes / h / IP ; 256 secrets de 1 MiB max par utilisateur |
-| F-09 | 🟡 partiel | 32 navigateurs max par compte ; expiration des jetons et changement de mot de passe : à faire |
+| F-09 | ✅ corrigé | connexions expirant après 60 j (anonyme exclu), 32 max, changement de mot de passe (déconnecte les autres navigateurs), Réglages › Moi |
 | F-10 | ✅ corrigé | `/llm-relay/` ne transmet plus l'`Authorization: Basic` ni `X-Forwarded-*` |
 | F-11 | ✅ corrigé | réponses du relais en `CSP: sandbox` + `nosniff` |
 | F-12 | ✅ corrigé | proxy invité : `Authorization: Basic` et `Proxy-Authorization` retirés |
 | F-13 | 🟡 prêt | unité durcie `deploy/nixontab.service` (utilisateur dédié) ; **pas encore déployée** sur le VPS |
 | F-14 | ✅ corrigé | verrou sur les mises à jour de `user.json`, fichiers temporaires uniques |
 | F-15 | 🟡 partiel | limitation du login ; l'énumération via « nom déjà pris » à l'inscription reste |
-| F-16 | ⏳ ouvert | grant toujours dans l'URL (24 h) |
+| F-16 | ✅ corrigé | grant transmis en cookie HttpOnly/Strict sur `/wisp/`, plus dans l'URL |
 | F-17 | ✅ corrigé | proxy supprimé si sa ligne de contrôle ne se connecte pas en 60 s |
 | F-18 | ✅ corrigé | caractères de contrôle neutralisés dans `access.log` |
 | F-19 | ✅ corrigé | le relais logue l'hôte et le chemin, pas la query |
-| F-20 | 🟡 partiel | timeouts de connexion (10 s) et de lecture (300 s) ; pas d'idle timeout WISP |
+| F-20 | ✅ corrigé | timeouts de connexion (10 s) et de lecture (300 s) ; flux WISP fermé après 30 min d'inactivité |
 | F-21 | ✅ corrigé | un jeton d'impersonation ne peut ni s'inscrire ni exporter/importer/tourner la clé |
 | F-22 | ⏳ ouvert | scope GitHub `repo` (lié au côté VM : à traiter avec C-H1) |
-| F-23…F-27 | ⏳ ouvert / info | `nosniff` + `Referrer-Policy` ajoutés (F-25 partiel, pas de CSP site) ; le reste inchangé |
+| F-25 | ✅ corrigé | CSP du site (`--csp`), `nosniff`, `Referrer-Policy` |
+| F-23, F-24, F-26, F-27 | ⏳ ouvert / info | inchangés |
 
-Tests : `cargo test` 20/20, `tests/port-proxy.mjs`, `tests/modules-api.mjs`, nouveau
+Tests : `cargo test` 22/22, `tests/port-proxy.mjs`, `tests/modules-api.mjs`, nouveau
 `tests/server-hardening.mjs` — tous OK.
 
 ## Ce que l'audit n'a pas couvert

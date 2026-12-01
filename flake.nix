@@ -78,6 +78,8 @@
         shell = wasmCrate { pname = "nixontab-shell"; src = ./shell; wasmName = "nixontab_shell"; };
         ui = pkgs.callPackage ./nix/ui.nix { };
         server = pkgs.callPackage ./nix/server.nix { };
+        # Statically linked (rustls): copied to a host without Nix (deploy/redeploy.sh).
+        server-static = pkgs.pkgsStatic.callPackage ./nix/server.nix { };
         site = pkgs.callPackage ./nix/site.nix { inherit unkernel image agent shell ui; imageLean = image-lean; };
         default = site;
       };

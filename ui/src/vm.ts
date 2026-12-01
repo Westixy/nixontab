@@ -309,9 +309,10 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
     hooks.onStep?.('emulator')
     await unkernel.resetDataDisk({ backend: 'opfs', name: diskName(prepared) }) // the next open starts again from the template
   }
-  // The VM's network; its grant opens llm.internal (the user's LLM keys, added by nixontabd).
-  const grant = await prepared.vault.llmGrant().catch((e) => { console.warn('no LLM endpoint for the guest:', e); return null })
-  const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/${grant ? `?grant=${grant}` : ''}`
+  // The VM's network. Its grant (a cookie the grant's answer sets, never in the URL) lets
+  // nixontabd relay it and opens llm.internal (the user's LLM keys, added by nixontabd).
+  await prepared.vault.llmGrant().catch((e) => { console.warn('no network grant for the guest:', e) })
+  const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`
   // The devices: the same for a boot and a resume (a restore needs the ones it was saved with).
   const devices = {
     distro: new URL(prepared.distro, document.baseURI).href,

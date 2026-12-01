@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket};
@@ -55,6 +56,10 @@ const MAX_STREAMS: usize = 128;
 /// on a client that does not read), instead of the server's memory growing.
 const OUT_QUEUE: usize = 256;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A stream with no traffic either way for this long is closed (an idle SSH
+/// session without keepalives too: `ServerAliveInterval` keeps one open).
+const IDLE: Duration = Duration::from_secs(30 * 60);
+const IDLE_CHECK: Duration = Duration::from_secs(30);
 
 fn frame(kind: u8, stream: u32, payload: &[u8]) -> Message {
     let mut b = BytesMut::with_capacity(5 + payload.len());
@@ -203,15 +208,21 @@ where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
     let (mut rd, mut wr) = tokio::io::split(io);
+    // Last traffic either way (ms since `start`): a stream idle past IDLE is closed.
+    let start = tokio::time::Instant::now();
+    let active = Arc::new(AtomicU64::new(0));
+    let touch = move |a: &AtomicU64| a.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
 
     // remote → client
     let out_rd = out.clone();
+    let active_rd = active.clone();
     let mut reader = tokio::spawn(async move {
         let mut buf = vec![0u8; 32 * 1024];
         loop {
             match rd.read(&mut buf).await {
                 Ok(0) => return VOLUNTARY,
                 Ok(n) => {
+                    touch(&active_rd);
                     if out_rd.send(frame(DATA, stream, &buf[..n])).await.is_err() {
                         return VOLUNTARY;
                     }
@@ -227,6 +238,7 @@ where
         tokio::select! {
             data = data_rx.recv() => match data {
                 Some(bytes) => {
+                    touch(&active);
                     if wr.write_all(&bytes).await.is_err() {
                         reader.abort();
                         let _ = out.send(close(stream, NETWORK_ERROR)).await;
@@ -250,6 +262,16 @@ where
                 let _ = wr.shutdown().await;
                 let _ = out.send(close(stream, done.unwrap_or(NETWORK_ERROR))).await;
                 return;
+            }
+            _ = tokio::time::sleep(IDLE_CHECK) => {
+                let idle = start.elapsed().saturating_sub(Duration::from_millis(active.load(Ordering::Relaxed)));
+                if idle >= IDLE {
+                    tracing::debug!(stream, "wisp: idle, closed");
+                    reader.abort();
+                    let _ = wr.shutdown().await;
+                    let _ = out.send(close(stream, TIMEOUT)).await;
+                    return;
+                }
             }
         }
     }

@@ -210,6 +210,16 @@ export class Vault {
     localStorage.setItem(TOKEN_KEY, a.token)
   }
 
+  /** A new password (the current one checked): the other browsers are signed out, this one stays. */
+  async changePassword(current: string, next: string): Promise<void> {
+    const r = await fetch('api/account/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
+      body: JSON.stringify({ current, new: next })
+    })
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `api/account/password: ${r.status}`)
+  }
+
   /** Forget this browser's sign-in (reload: a new guest). */
   async logout(): Promise<void> {
     await this.api('account/logout', { method: 'POST' })

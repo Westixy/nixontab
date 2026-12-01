@@ -17,6 +17,7 @@
 //! - `POST   /api/account/register`   name this user: `{ username, password }`
 //! - `POST   /api/account/login`      sign in from this browser: a new token
 //! - `POST   /api/account/logout`     forget this browser's token
+//! - `POST   /api/account/password`   `{ current, new }`: other browsers signed out
 //! - `GET    /api/catalog`            the modules' manifests (catalog.rs)
 //! - `GET|PUT /api/modules`           the user's module configuration, version 1 (the Bureau's; no secrets)
 //! - `GET|PUT /api/modules/v2`        the same, version 2 (namespaced ids; catalog.rs)
@@ -56,6 +57,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/account/register", post(register))
         .route("/api/account/login", post(login))
         .route("/api/account/logout", post(logout))
+        .route("/api/account/password", post(change_password))
         .route("/api/catalog", get(get_catalog))
         .route("/api/modules", get(get_modules).put(put_modules))
         .route("/api/modules/v2", get(get_modules_v2).put(put_modules_v2))
@@ -210,6 +212,33 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     match state.store.logout(&mut user, bearer(&headers).unwrap_or_default()) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => e.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct PasswordChange {
+    current: String,
+    new: String,
+}
+
+/// A new password: the current one checked (tries capped like sign-ins); the
+/// other browsers are signed out, this one stays.
+async fn change_password(State(state): State<AppState>, headers: HeaderMap, Json(c): Json<PasswordChange>) -> Response {
+    let mut user = match owner(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let key = format!("user:{}", user.id);
+    if !state.limits.login.hit(&key) {
+        return crate::limits::too_many("password attempts");
+    }
+    let token = bearer(&headers).unwrap_or_default().to_owned();
+    let store = state.store.clone();
+    let r = blocking(&state, move || store.change_password(&mut user, &token, &c.current, &c.new)).await;
+    match r {
+        Ok(Ok(())) => {
+            state.limits.login.reset(&key);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(Err(e)) => e.into_response(),
+        Err(r) => r,
     }
 }
 

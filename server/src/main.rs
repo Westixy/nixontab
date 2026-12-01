@@ -64,6 +64,13 @@ struct Args {
     #[arg(long, env = "NIXONTAB_BEHIND_PROXY")]
     behind_proxy: bool,
 
+    /// The site's Content-Security-Policy ("" for none). Scripts only from the
+    /// site (and the kernel's JIT: wasm-unsafe-eval), never inline or eval'd;
+    /// network to the site and to HTTPS endpoints (the page's LLM providers);
+    /// frames from guest services (port proxy, their own origins).
+    #[arg(long, env = "NIXONTAB_CSP", default_value = DEFAULT_CSP)]
+    csp: String,
+
     /// Accounts (usernames) that are admins: they can list users and act as them.
     /// These names are reserved: nobody can register them from the web;
     /// create them here with --create-user.
@@ -83,6 +90,13 @@ struct Args {
     #[arg(long, env = "NIXONTAB_STATE", default_value = "nixontab-state")]
     state: PathBuf,
 }
+
+const DEFAULT_CSP: &str = "default-src 'self'; \
+script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; \
+style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob:; \
+connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:* http://localhost:* http://127.0.0.1:*; \
+frame-src 'self' https: http:; \
+object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
 #[derive(Clone)]
 pub struct AppState {
@@ -143,6 +157,11 @@ async fn main() {
         limits: Arc::new(limits::Limits::new(args.behind_proxy)),
     };
 
+    // An empty --csp: an empty header, i.e. no policy.
+    let csp = HeaderValue::from_str(&args.csp).expect("--csp: a header value");
+    if args.csp.is_empty() {
+        tracing::warn!("csp: none (--csp \"\")");
+    }
     let app = api::router()
         .route("/wisp/", get(wisp_upgrade))
         .route("/llm-relay/{host}/{*path}", any(relay::handle))
@@ -169,6 +188,10 @@ async fn main() {
             HeaderName::from_static("referrer-policy"),
             HeaderValue::from_static("same-origin"),
         ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("content-security-policy"),
+            csp,
+        ))
         // Outermost: requests for a guest's web server (p<port>-<token>.<host>) skip the site.
         .layer(axum::middleware::from_fn_with_state(state, proxy::middleware));
 
@@ -189,7 +212,7 @@ async fn main() {
         .expect("serve");
 }
 
-/// The page's WISP connection. It needs a grant (`?grant=`, from the
+/// The page's WISP connection. It needs a grant (its cookie, or `?grant=`, from the
 /// authenticated `POST /api/llm/grant`): it names the user (a few connections
 /// each) and opens llm.internal. Without one, no relay: it would be an open
 /// TCP proxy for anyone who reaches the server.
@@ -203,7 +226,7 @@ async fn wisp_upgrade(
     if !limits::same_origin(&headers) {
         return limits::cross_site();
     }
-    let Some(grant) = query.get("grant").and_then(|g| state.grants.get(g)) else {
+    let Some(grant) = llm::grant_id(&headers, query.get("grant").map(String::as_str)).and_then(|g| state.grants.get(g)) else {
         return (axum::http::StatusCode::UNAUTHORIZED, "wisp: a grant is needed (POST /api/llm/grant)\n").into_response();
     };
     let Some(guard) = state.limits.wisp_open(grant.user_id()) else {

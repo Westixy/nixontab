@@ -32,6 +32,22 @@ use crate::secrets::{Mode, Store, User};
 /// `llm.internal` in the guest: TEST-NET-1, never routed on the Internet.
 pub const LLM_ADDR: &str = "192.0.2.80";
 const GRANT_TTL: Duration = Duration::from_secs(24 * 3600);
+/// The cookie that carries the grant to `/wisp/` (main.rs).
+pub const GRANT_COOKIE: &str = "nixontab-grant";
+
+/// The grant a `/wisp/` request carries: its cookie, else `?grant=` (clients
+/// that are not a browser: tests under Node or Bun).
+pub fn grant_id<'a>(headers: &'a HeaderMap, query: Option<&'a str>) -> Option<&'a str> {
+    let cookie = headers
+        .get_all("cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|c| c.trim().split_once('='))
+        .find(|(k, _)| *k == GRANT_COOKIE)
+        .map(|(_, v)| v);
+    cookie.or(query)
+}
 
 struct Provider {
     name: &'static str,
@@ -131,7 +147,12 @@ pub async fn grant(State(state): State<AppState>, headers: HeaderMap, body: Opti
     tracing::info!(user = %user.id, "llm: grant for a session");
     let grant = Grant { user, store: state.store.clone(), keys: Mutex::new(keys), created: Instant::now() };
     state.grants.insert(id.clone(), grant);
-    ([("cache-control", "no-store")], Json(json!({ "grant": id }))).into_response()
+    // The page's WISP connection carries it as a cookie: never in a URL (logs,
+    // the reverse proxy's included). HttpOnly: no script reads it; Strict and
+    // the WebSocket's Origin check: no other site's page sends it.
+    let secure = if headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https") { "; Secure" } else { "" };
+    let cookie = format!("{GRANT_COOKIE}={id}; Path=/wisp/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", GRANT_TTL.as_secs());
+    ([("cache-control", "no-store".to_owned()), ("set-cookie", cookie)], Json(json!({ "grant": id }))).into_response()
 }
 
 type Body = BoxBody<Bytes, std::io::Error>;

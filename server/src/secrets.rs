@@ -57,12 +57,45 @@ pub struct User {
     /// argon2id (PHC string).
     #[serde(default)]
     password_hash: Option<String>,
-    /// sha256 of the other browsers' tokens (logins).
-    #[serde(default)]
+    /// Before logins expired: sha256 of the other browsers' tokens. Moved to
+    /// `logins` when the state is opened (`migrate`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tokens: Vec<String>,
+    /// The browsers signed in (a login, or the first browser's once the user
+    /// has a name): until `expires`.
+    #[serde(default)]
+    logins: Vec<Login>,
     /// Temporary tokens an admin got to act as this user.
     #[serde(default)]
     impersonations: Vec<Impersonation>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Login {
+    /// sha256 of the token's secret part.
+    hash: String,
+    expires: u64,
+}
+
+/// How long a sign-in lasts (then: sign in again). An anonymous user's token
+/// does not expire: it is all they have (no password to come back with).
+const LOGIN_SECS: u64 = 60 * 24 * 3600;
+
+impl User {
+    /// Old records: logins without an expiry, a named user's first token
+    /// that could never be revoked. True when something changed.
+    fn migrate(&mut self) -> bool {
+        let mut changed = false;
+        for hash in std::mem::take(&mut self.tokens) {
+            self.logins.push(Login { hash, expires: now() + LOGIN_SECS });
+            changed = true;
+        }
+        if self.username.is_some() && !self.token_hash.is_empty() {
+            self.logins.push(Login { hash: std::mem::take(&mut self.token_hash), expires: now() + LOGIN_SECS });
+            changed = true;
+        }
+        changed
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -208,7 +241,26 @@ impl Store {
             }
             Err(e) => return Err(e),
         };
-        Ok(Store { dir, server, users: std::sync::Mutex::default() })
+        let store = Store { dir, server, users: std::sync::Mutex::default() };
+        store.migrate_users()?;
+        Ok(store)
+    }
+
+    /// Every user record in the current shape (`User::migrate`), once at start.
+    fn migrate_users(&self) -> io::Result<()> {
+        let mut n = 0;
+        for entry in fs::read_dir(self.dir.join("users"))? {
+            let id = entry?.file_name().to_string_lossy().into_owned();
+            let Some(mut user) = self.load_user(&id) else { continue };
+            if user.migrate() {
+                self.save_user(&user).map_err(|e| io::Error::other(e.to_string()))?;
+                n += 1;
+            }
+        }
+        if n > 0 {
+            tracing::info!("users: {n} records moved to expiring sign-ins");
+        }
+        Ok(())
     }
 
     /// Lock the users' records and reload this one: what another request
@@ -257,6 +309,7 @@ impl Store {
             username: None,
             password_hash: None,
             tokens: Vec::new(),
+            logins: Vec::new(),
             impersonations: Vec::new(),
         };
         let wrapped = age::encrypt(&self.server.to_public(), key.to_string().expose_secret().as_bytes())
@@ -280,7 +333,8 @@ impl Store {
         }
         let user = self.load_user(id)?;
         let hash = sha256_hex(secret.as_bytes());
-        if user.token_hash == hash || user.tokens.contains(&hash) {
+        let t = now();
+        if (!user.token_hash.is_empty() && user.token_hash == hash) || user.logins.iter().any(|l| l.hash == hash && l.expires > t) {
             return Some((user, None));
         }
         let by = user.impersonations.iter().find(|i| i.hash == hash && i.expires > now()).map(|i| i.by.clone())?;
@@ -358,6 +412,7 @@ impl Store {
         }
         user.username = Some(username.to_owned());
         user.password_hash = Some(hash);
+        user.migrate(); // the first browser's token: now a sign-in like the others (it expires, it can be revoked)
         self.save_user(user)?;
         self.log(user, &format!("registered as {username}"));
         Ok(())
@@ -377,10 +432,12 @@ impl Store {
         argon2::Argon2::default().verify_password(password.as_bytes(), &parsed).map_err(|_| denied())?;
         let _lock = self.lock_user(&mut user);
         let secret = random_hex::<32>();
-        user.tokens.push(sha256_hex(secret.as_bytes()));
-        if user.tokens.len() > MAX_TOKENS {
-            let extra = user.tokens.len() - MAX_TOKENS;
-            user.tokens.drain(..extra);
+        let t = now();
+        user.logins.retain(|l| l.expires > t);
+        user.logins.push(Login { hash: sha256_hex(secret.as_bytes()), expires: t + LOGIN_SECS });
+        if user.logins.len() > MAX_TOKENS {
+            let extra = user.logins.len() - MAX_TOKENS;
+            user.logins.drain(..extra);
         }
         self.save_user(&user)?;
         self.log(&user, "signed in (a new browser)");
@@ -388,14 +445,34 @@ impl Store {
         Ok((user, token))
     }
 
-    /// Forget this browser's token (the first browser's stays: it is the anonymous one).
+    /// Forget this browser's token (an anonymous user's own stays: it is all they have).
     pub fn logout(&self, user: &mut User, token: &str) -> Result<()> {
         let Some((_, secret)) = token.split_once('.') else { return Ok(()) };
         let hash = sha256_hex(secret.as_bytes());
         let _lock = self.lock_user(user);
-        user.tokens.retain(|t| *t != hash);
+        user.logins.retain(|l| l.hash != hash);
         self.save_user(user)?;
         self.log(user, "signed out (a browser)");
+        Ok(())
+    }
+
+    /// A new password (the current one checked): every other browser is signed out.
+    pub fn change_password(&self, user: &mut User, token: &str, current: &str, new: &str) -> Result<()> {
+        use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
+        let denied = || Error::Invalid("Wrong password.".into());
+        let stored = user.password_hash.clone().ok_or_else(|| Error::Invalid("This account has no password yet.".into()))?;
+        let parsed = PasswordHash::new(&stored).map_err(|_| denied())?;
+        argon2::Argon2::default().verify_password(current.as_bytes(), &parsed).map_err(|_| denied())?;
+        if new.chars().count() < 10 {
+            return Err(Error::Invalid("The password needs at least 10 characters.".into()));
+        }
+        let hash = argon2::Argon2::default().hash_password(new.as_bytes()).map_err(|e| Error::Invalid(e.to_string()))?.to_string();
+        let this = token.split_once('.').map(|(_, s)| sha256_hex(s.as_bytes())).unwrap_or_default();
+        let _lock = self.lock_user(user);
+        user.password_hash = Some(hash);
+        user.logins.retain(|l| l.hash == this);
+        self.save_user(user)?;
+        self.log(user, "password changed (other browsers signed out)");
         Ok(())
     }
 
@@ -697,6 +774,59 @@ mod tests {
         store.logout(&mut u, &token).unwrap();
         assert!(store.auth(&token).is_none());
         assert!(store.auth(&first).is_some());
+        // Named, the first browser's token can be signed out too.
+        let mut u = store.auth(&first).unwrap();
+        store.logout(&mut u, &first).unwrap();
+        assert!(store.auth(&first).is_none());
+    }
+
+    #[test]
+    fn sign_ins_expire_and_a_new_password_signs_out_the_others() {
+        let (dir, store) = store();
+        let (mut user, anonymous) = store.create_user().unwrap();
+        let (other, keep_anon) = store.create_user().unwrap();
+        store.register(&mut user, "westy", "correct horse battery").unwrap();
+        let (_, a) = store.login("westy", "correct horse battery").unwrap();
+        let (_, b) = store.login("westy", "correct horse battery").unwrap();
+
+        // Expired sign-ins are refused; an anonymous user's token never expires.
+        let path = dir.path().join("users").join(&user.id).join("user.json");
+        let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        for l in json["logins"].as_array_mut().unwrap() {
+            l["expires"] = serde_json::json!(1);
+        }
+        fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(store.auth(&anonymous).is_none() && store.auth(&a).is_none() && store.auth(&b).is_none());
+        assert_eq!(store.auth(&keep_anon).unwrap().id, other.id);
+
+        let (mut me, a) = store.login("westy", "correct horse battery").unwrap();
+        let (_, b) = store.login("westy", "correct horse battery").unwrap();
+        assert!(store.change_password(&mut me, &a, "wrong password!", "a new long password").is_err());
+        assert!(store.change_password(&mut me, &a, "correct horse battery", "short").is_err());
+        store.change_password(&mut me, &a, "correct horse battery", "a new long password").unwrap();
+        assert!(store.auth(&a).is_some(), "this browser stays signed in");
+        assert!(store.auth(&b).is_none(), "the others are signed out");
+        assert!(store.login("westy", "correct horse battery").is_err());
+        assert!(store.login("westy", "a new long password").is_ok());
+    }
+
+    #[test]
+    fn old_records_are_migrated() {
+        let (dir, store) = store();
+        let (mut user, first) = store.create_user().unwrap();
+        store.register(&mut user, "westy", "correct horse battery").unwrap();
+        // As written before sign-ins expired.
+        let path = dir.path().join("users").join(&user.id).join("user.json");
+        let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let secret = first.split_once('.').unwrap().1;
+        json["token_hash"] = serde_json::json!(sha256_hex(secret.as_bytes()));
+        json["tokens"] = serde_json::json!([sha256_hex(b"other")]);
+        json.as_object_mut().unwrap().remove("logins");
+        fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let u = store.auth(&first).unwrap();
+        assert!(u.token_hash.is_empty() && u.tokens.is_empty() && u.logins.len() == 2);
+        assert!(u.logins.iter().all(|l| l.expires > now()));
     }
 
     #[test]

@@ -41,6 +41,8 @@ extern "C" {
     async fn login(this: &DeskBridge, username: &str, password: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch)]
     async fn logout(this: &DeskBridge) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = changePassword)]
+    async fn change_password(this: &DeskBridge, current: &str, new: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch, js_name = githubStart)]
     async fn github_start(this: &DeskBridge) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch, js_name = githubWait)]
@@ -1141,6 +1143,7 @@ fn view_me(d: Desk) -> impl IntoView {
                         <p class="big">{tr("Signed in as ")}<b>{name}</b></p>
                         <p class="help">{tr("Your modules and your vault follow you on your other devices.")}</p>
                         <button type="button" class="ghost" on:click=logout>{tr("Sign out of this browser")}</button>
+                        {view_password(d)}
                     }.into_any(),
                     None => view! {
                         <p class="help">{tr("You are a guest: everything is bound to this browser. Create an account to find it elsewhere, or sign in to yours.")}</p>
@@ -1190,6 +1193,55 @@ fn view_me(d: Desk) -> impl IntoView {
                 }}
             </section>
         </div>
+    }
+}
+
+/// Change the password (a named user): the current one, the new one twice.
+fn view_password(d: Desk) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let current = RwSignal::new(String::new());
+    let new = RwSignal::new(String::new());
+    let again = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let submit = move |_| {
+        let (c, n) = (current.get_untracked(), new.get_untracked());
+        if n != again.get_untracked() {
+            d.notify(false, tr("The two new passwords differ."));
+            return;
+        }
+        let bridge = d.bridge.get_value();
+        busy.set(true);
+        spawn_local(async move {
+            let r = bridge.change_password(&c, &n).await;
+            busy.set(false);
+            match r {
+                Ok(_) => {
+                    for s in [current, new, again] {
+                        s.set(String::new());
+                    }
+                    open.set(false);
+                    d.notify(true, tr("Password changed: your other browsers are signed out."));
+                }
+                Err(e) => d.notify(false, err_text(e)),
+            }
+        });
+    };
+    let field = move |label: &'static str, auto: &'static str, sig: RwSignal<String>| view! {
+        <div class="field"><label>{label}</label>
+            <input type="password" autocomplete=auto prop:value=move || sig.get() on:input=move |e| sig.set(event_target_value(&e))/></div>
+    };
+    view! {
+        <Show when=move || open.get()
+            fallback=move || view! { <button type="button" class="ghost" on:click=move |_| open.set(true)>{tr("Change my password")}</button> }>
+            <div class="form">
+                {field(tr("Current password"), "current-password", current)}
+                {field(tr("New password"), "new-password", new)}
+                {field(tr("New password, again"), "new-password", again)}
+                <p class="help">{tr("At least 10 characters. Your other browsers will be signed out.")}</p>
+                <button type="button" class="primary" disabled=move || busy.get() on:click=submit>{tr("Change my password")}</button>
+                <button type="button" class="ghost" on:click=move |_| open.set(false)>{tr("Cancel")}</button>
+            </div>
+        </Show>
     }
 }
 

@@ -8,17 +8,17 @@
 - L25: TL;DR
 - L34: Technical documentation
   - L36: Command line
-  - L53: Routes
-  - L76: The state directory
-  - L96: The LLM relay
-  - L106: Logging
-- L112: Dependencies
-- L118: Known problems
-  - L128: Abuse limits (`limits.rs`)
-- L153: TODO
-- L159: Tests
-  - L161: Covered
-  - L176: Not covered
+  - L54: Routes
+  - L77: The state directory
+  - L97: The LLM relay
+  - L107: Logging
+- L113: Dependencies
+- L119: Known problems
+  - L132: Abuse limits (`limits.rs`)
+- L157: TODO
+- L163: Tests
+  - L165: Covered
+  - L180: Not covered
 
 <!-- /index -->
 
@@ -43,6 +43,7 @@ LLM endpoints without CORS. `nix run .` starts it on the built site.
 | `--wisp-allow-private` | `NIXONTAB_WISP_ALLOW_PRIVATE` | off | let the VM reach private, loopback, link-local addresses (dev and tests only) |
 | `--wisp-deny <cidr>` (repeat) | `NIXONTAB_WISP_DENY` (comma separated) | none | more destinations the VM may not reach; the host's own outgoing addresses are always denied |
 | `--behind-proxy` | `NIXONTAB_BEHIND_PROXY` | off | the client's address is the last hop of `X-Forwarded-For` (a reverse proxy on this host), for the rate limits |
+| `--csp <policy>` | `NIXONTAB_CSP` | `DEFAULT_CSP` (main.rs) | the site's `Content-Security-Policy`: scripts from the site only (plus `wasm-unsafe-eval` for the kernel's JIT, `blob:` workers), no inline script, no eval; `""` sends an empty one (no policy) |
 | `--admin <name>` (repeat) | `NIXONTAB_ADMINS` | none | usernames that are admins; these names cannot be registered from the web |
 | `--github-client-id <id>` | `NIXONTAB_GITHUB_CLIENT_ID` | none | an OAuth App's client id: enables "Connect GitHub" (github.md) |
 | `--create-user <name>` | password: `NIXONTAB_PASSWORD`, else stdin's first line | — | create an account (the way to make an admin), then exit |
@@ -122,8 +123,11 @@ WISP warning), each relayed call (method, URL), each user event; per user,
   WISP relay is then theirs, within its limits. Until sign-up is gated
   (invitations, an admin's approval), keep the reverse proxy's basic auth
   (getting-started.md).
-- Tokens never expire, and the first browser's (anonymous) token cannot be
-  revoked; no password change.
+- An anonymous user's own token never expires (sign-ins do, after 60 days:
+  accounts.md).
+- The CSP allows `'unsafe-inline'` styles (the workbench and Leptos set
+  inline styles), any HTTPS endpoint for `connect-src` (the page's LLM
+  providers) and any frame (guest services on their own origins).
 
 ### Abuse limits (`limits.rs`)
 

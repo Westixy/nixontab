@@ -10,12 +10,12 @@
   - L32: Flake outputs
   - L56: The site's layout
   - L73: Deploying
-- L105: Dependencies
-- L110: Known problems
-- L120: TODO
-- L127: Tests
-  - L129: Covered
-  - L134: Not covered
+- L115: Dependencies
+- L120: Known problems
+- L130: TODO
+- L137: Tests
+  - L139: Covered
+  - L144: Not covered
 
 <!-- /index -->
 
@@ -72,12 +72,22 @@ CPUs); without nixontabd there are no accounts, vault, WISP network nor modules 
 
 ### Deploying
 
-What the test deployment does (2026-12-01), described generically:
+**`ADMIN=<name> deploy/redeploy.sh [ssh-host]`** does all of it for a host
+without Nix (passwordless sudo there): builds `.#site` and `.#server-static`,
+uploads to a staging directory (`rsync --copy-dest` from the deployed site:
+only changed files travel), installs `/opt/nixontab/{bin,site}` and the
+hardened unit with `--admin <name>`, moves an older layout's state
+(`~/nixontab/state`, kept, plus a tarball) to `/var/lib/nixontab` once,
+restarts, checks `127.0.0.1:8090`, and prints how to roll back (previous
+unit, binary and site kept as `.bak.<ts>` / `.old`). The reverse proxy is not
+touched.
+
+The steps, described generically:
 
 1. **Build** the site (`nix build .#site`) and a nixontabd for the host. For
-   a host without this flake's Nix store, a statically linked nixontabd is
-   easiest (e.g. `pkgsStatic.callPackage ./nix/server.nix {}` from this
-   flake's nixpkgs; reqwest uses rustls, so it links statically).
+   a host without this flake's Nix store, a statically linked nixontabd:
+   `nix build .#server-static` (`pkgsStatic`; reqwest uses rustls, so it
+   links statically).
 2. **Copy the site dereferenced**: `rsync -aL --delete "$(readlink -f result)/" host:…/site.new/`
    (plain files, ~1.15 GB with both images). Copying the store path with
    `nix copy` would drag the guest's whole closure along.
