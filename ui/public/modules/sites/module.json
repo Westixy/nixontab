@@ -1,0 +1,106 @@
+{
+  "$schema": "../module.schema.json",
+  "manifest": 1,
+  "id": "sites",
+  "name": {
+    "en": "Websites",
+    "fr": "Sites web"
+  },
+  "icon": "sites",
+  "summary": {
+    "en": "Your sites: edit, preview, publish on GitHub, over FTP or SSH.",
+    "fr": "Tes sites : modifier, prévisualiser, publier sur GitHub, en FTP ou en SSH."
+  },
+  "status": "available",
+  "space": "sites",
+  "instances": {
+    "label": {
+      "en": "Site",
+      "fr": "Site"
+    },
+    "add": {
+      "en": "Add a site",
+      "fr": "Ajouter un site"
+    },
+    "idField": "id"
+  },
+  "fields": [
+    {
+      "key": "id",
+      "label": {
+        "en": "Short name",
+        "fr": "Nom court"
+      },
+      "type": "text",
+      "placeholder": "mysite",
+      "required": true,
+      "pattern": "^[a-z0-9-]{1,32}$"
+    },
+    {
+      "key": "publish",
+      "label": {
+        "en": "Publishing",
+        "fr": "Publication"
+      },
+      "type": "select",
+      "default": "github",
+      "options": [
+        {
+          "value": "github",
+          "label": {
+            "en": "GitHub (repository)",
+            "fr": "GitHub (dépôt)"
+          }
+        },
+        {
+          "value": "ftp",
+          "label": {
+            "en": "FTP / FTPS",
+            "fr": "FTP / FTPS"
+          }
+        },
+        {
+          "value": "ssh",
+          "label": {
+            "en": "SSH / rsync",
+            "fr": "SSH / rsync"
+          }
+        }
+      ]
+    },
+    {
+      "key": "source",
+      "label": {
+        "en": "Repository or server",
+        "fr": "Dépôt ou serveur"
+      },
+      "type": "text",
+      "placeholder": {
+        "en": "github.com/me/mysite or ftp.host.com",
+        "fr": "github.com/moi/monsite ou ftp.hebergeur.ch"
+      }
+    },
+    {
+      "key": "path",
+      "label": {
+        "en": "Remote folder",
+        "fr": "Dossier distant"
+      },
+      "type": "text",
+      "placeholder": "/www"
+    }
+  ],
+  "secrets": [
+    {
+      "name": "ftp/{instance}",
+      "label": {
+        "en": "FTP password",
+        "fr": "Mot de passe FTP"
+      },
+      "help": {
+        "en": "Only for FTP publishing. GitHub: \"Connect GitHub\" in Account; SSH: your SSH key (Account).",
+        "fr": "Seulement pour une publication FTP. GitHub : « Connecter GitHub » dans Compte ; SSH : ta clé SSH (Compte)."
+      }
+    }
+  ]
+}
