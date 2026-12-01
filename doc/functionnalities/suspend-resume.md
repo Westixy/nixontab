@@ -5,22 +5,24 @@
 
 ## Index
 <!-- index -->
-- L19: TL;DR
-- L26: Technical documentation
-- L51: Dependencies
-- L56: Known problems
-- L64: TODO
-- L69: Tests
-  - L71: Covered (ad-hoc Chromium scripts)
-  - L80: Not covered
+- L20: TL;DR
+- L28: Technical documentation
+- L53: Dependencies
+- L58: Known problems
+- L74: TODO
+- L80: Tests
+  - L82: Covered
+  - L89: Covered (ad-hoc Chromium scripts)
+  - L98: Not covered
 
 <!-- /index -->
 
 ## TL;DR
 
 When the tab is hidden, the running machine is saved (an unkernel snapshot,
-**age-encrypted** to the user's key, ~190 MiB in OPFS). The next visit offers
-**Resume my session**: back in ~3-6 s, processes and all. A save is only
+**gzip'd then age-encrypted** to the user's key, ~30 MiB in OPFS; ~190 MiB
+before 2026-12-01). The next visit offers **Resume my session**: back in
+~2-6 s, processes and all. A save is only
 resumed with the very disk it was taken with; otherwise the page boots.
 
 ## Technical documentation
@@ -55,18 +57,34 @@ resumed with the very disk it was taken with; otherwise the page boots.
 
 ## Known problems
 
-- Encryption runs in JS: a save takes ~5 s (0.8 s unencrypted), a resume
-  ~5.6 s (3 s).
+- A save takes ~3 s: the snapshot (0.2-0.4 s), gzip (the browser's
+  CompressionStream, 2-3 s) and age (in JS) on 30 MiB instead of 190; a tab
+  closed during a save keeps the previous one (written aside, then moved).
+- **Sizes, measured 2026-12-01** (2 GiB of memory, free pages and zero 64 KiB
+  chunks already left out by unkernel): lean image 180 MiB raw → 27.7 MiB
+  gzip'd; full 201 → 32.4 MiB. Compacting the guest's memory first
+  (`/proc/sys/vm/compact_memory`) gives 154 / 169 MiB raw but the same once
+  gzip'd: not done. What is left is mostly resident services (systemd-resolved,
+  udevd, logind, nsncd, dbus: 50-60 MB): trimming them is guest-system.md's
+  TODO.
 - A tab closed while visible saves nothing new: the last save from a hide is
   resumed only if the disk did not change since.
 - Throwaway sessions are never saved.
 
 ## TODO
 
-- Faster encryption (a worker, or WebCrypto for the payload).
+- Faster encryption (a worker, or WebCrypto for the payload); gzip in a worker.
+- Fewer resident services in the guest (guest-system.md), for a smaller memory.
 - Chromium scenarios into `tests/`: see [index.md](index.md#tests-at-a-glance).
 
 ## Tests
+
+### Covered
+
+- `tests/suspend-resume.mjs` (Chromium, the VM): a tmpfs file and a running
+  process, the session saved (compressed: under 60 MiB; 28.7 MiB measured, in
+  3.2 s), the page reloaded: resumed without a boot (2 s after "who"), the
+  file and the process there.
 
 ### Covered (ad-hoc Chromium scripts)
 

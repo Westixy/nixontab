@@ -12,7 +12,21 @@
 // The machine's memory holds whatever secrets its programs read: the file is
 // an age file, encrypted to the user's key (vault.ts). Resuming decrypts it
 // here, the server unwrapping only the header's file key (default mode).
+//
+// The snapshot is gzip'd before it is encrypted (the browser's
+// CompressionStream): about 6× smaller (lean image: 180 → 28 MiB; full:
+// 201 → 32 MiB, measured 2026-12-01), for 2 to 3 s more at the save. An
+// older, uncompressed one still resumes (no gzip magic: read as it is).
 import type { Vault } from './vault'
+
+/** gzip's magic bytes: a compressed snapshot (unkernel's own MAGIC otherwise). */
+const isGzip = (b: Uint8Array) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b
+
+/** The snapshot's bytes, uncompressed if they were compressed. */
+export async function gunzipSnapshot(bytes: Uint8Array): Promise<Uint8Array> {
+  if (!isGzip(bytes)) return bytes
+  return new Uint8Array(await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+}
 
 const DIR = 'nixontab'
 /** Each user's saved session in their own directory (set by prepareVm). */
@@ -58,7 +72,7 @@ export async function savedSession(): Promise<SessionMeta | null> {
 export async function loadSession(vault: Vault): Promise<Uint8Array> {
   const file = await (await (await dir()).getFileHandle(SNAP)).getFile()
   const plain = await vault.decrypt(file.stream(), 'session snapshot')
-  return new Uint8Array(await new Response(plain).arrayBuffer())
+  return gunzipSnapshot(new Uint8Array(await new Response(plain).arrayBuffer()))
 }
 
 /** Forget the saved session (a fresh boot, or one that did not resume). */
@@ -80,7 +94,8 @@ export async function saveSession(
   // Encrypted as it is written, aside, then moved over: a tab closed
   // mid-write leaves the old one.
   const tmp = await d.getFileHandle(`${SNAP}.tmp`, { create: true })
-  await (await vault.encrypt(new Blob([bytes as BlobPart]).stream())).pipeTo(await tmp.createWritable())
+  const gz = new Blob([bytes as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))
+  await (await vault.encrypt(gz)).pipeTo(await tmp.createWritable())
   await d.removeEntry(META).catch(() => {})
   await (tmp as any).move(SNAP)
   const size = (await (await d.getFileHandle(SNAP)).getFile()).size

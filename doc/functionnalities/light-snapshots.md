@@ -91,7 +91,7 @@ snapshot.tar (encrypted with age to the user's key)
 
 ## TODO
 
-- Measure today's snapshot sizes and boot times (to compare).
+- Measure today's snapshot sizes and boot times (to compare): **done 2026-12-01** for the memory snapshot (180-201 MiB raw, 28-32 MiB gzip'd, now gzip'd: suspend-resume.md); boot ~17-20 s (the Chromium tests).
 - The `persist` field in provider manifests.
 - Where it is stored on the server, quotas.
 - Conflicts when two devices change the same project (last write wins at first;
