@@ -61,7 +61,8 @@ numbers**, **TL;DR**, **parameters**, technical documentation,
 | Dolibarr | `accounting` | user (orga planned) | planned | [accounting-dolibarr.md](accounting-dolibarr.md) |
 | MCP server | `mcp` | user / orga | planned | [mcp-server.md](mcp-server.md) |
 
-Today's catalogue (`ui/public/modules/catalog.json`) still has the first,
-untyped shape (assistant, mail, compta, sites, with their secrets inline);
+Today's catalogue (one manifest per module, `ui/public/modules/<id>/module.json`)
+still has the first, untyped shape (assistant, mail, compta, sites, with their secrets inline);
 moving it to typed modules with module parameters is a TODO of
-[modules.md](../functionnalities/modules.md#todo).
+[modules.md](../functionnalities/modules.md#todo), planned in
+[module-marketplace.md](../functionnalities/module-marketplace.md) (format 2, one vocabulary of types).

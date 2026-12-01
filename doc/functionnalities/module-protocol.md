@@ -1,7 +1,7 @@
 # Module protocol
 
 **Status:** partial (specification; implemented: personalities, directives by scope (user, session; orga empty), the `~/.session-config/` tree, one way. Planned: manifests, tool effects, orga)
-**Code:** `ui/src/sessionconfig.ts`, `ui/src/personas.ts`, `ui/src/desk.ts` (`refreshSession`), `server/src/secrets.rs` (`profile`), `/api/profile`; to come: `modules/<id>/module.json`
+**Code:** `ui/src/sessionconfig.ts`, `ui/src/personas.ts`, `ui/src/desk.ts` (`refreshSession`), `server/src/secrets.rs` (`profile`), `/api/profile`; `ui/public/modules/<id>/module.json` (format 1: today's catalogue entries; the fields below are format 2, module-marketplace.md)
 
 ## Index
 <!-- index -->
@@ -15,9 +15,9 @@
 - L194: Dependencies
 - L201: Known problems
 - L208: TODO
-- L224: Tests
-  - L226: Covered
-  - L234: Not covered
+- L226: Tests
+  - L228: Covered
+  - L236: Not covered
 
 <!-- /index -->
 
@@ -213,7 +213,9 @@ directives → the index (modules and tools).
   the data disk follows (persistence.md handles image changes). Until then:
   packages pre-installed in the base image. Linked from guest-system.md,
   lean-image.md, modules.md.
-- Move the catalogue to manifests (`modules/<id>/module.json`) with these fields.
+- Move the catalogue to manifests with these fields: one file per module is
+  done (format 1, `ui/public/modules/<id>/module.json`); these fields are
+  format 2, planned in [module-marketplace.md](module-marketplace.md) (A2).
 - Tool effects and **technical confirmations** in the agent: a send or a
   publish is a tool that needs the user's click (shown as buttons,
   ux-overhaul.md), not a rule in the prompt; for mail, a wrapper that checks

@@ -1,7 +1,7 @@
 # Module architecture: providers and projects
 
 **Status:** planned (direction decided by the user on 2026-12-01; design to do together)
-**Code:** none yet; replaces the catalogue's first shape (`ui/public/modules/catalog.json`) and refines module-protocol.md
+**Code:** none yet; replaces the catalogue's first shape (now one manifest per module, `ui/public/modules/<id>/module.json`) and refines module-protocol.md. The overhaul's phases and the marketplace: [module-marketplace.md](module-marketplace.md)
 
 ## Index
 <!-- index -->
@@ -16,9 +16,9 @@
 - L194: Dependencies
 - L200: Known problems
 - L204: TODO
-- L229: Tests
-  - L231: Covered
-  - L235: Not covered
+- L231: Tests
+  - L233: Covered
+  - L237: Not covered
 
 <!-- /index -->
 
@@ -224,7 +224,9 @@ Open questions for the design session:
 - `gitforge-provider`: the common interface (repos, PRs, issues) and how
   forge-specific features show.
 - The layout of a project's directory: **proposed above**, to validate.
-- Migration of today's modules and of the user's saved configuration.
+- Migration of today's modules and of the user's saved configuration: planned
+  in [module-marketplace.md](module-marketplace.md) (A6), with the marketplace
+  (sources, listings, `providers.lock`, trust tiers) and its owner decisions.
 
 ## Tests
 

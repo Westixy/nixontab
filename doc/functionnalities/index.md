@@ -50,6 +50,7 @@ interface takes them by the hand. Every choice below defaults to that user.
 | Snapshots of what matters only: configs, secrets, the current work; not the Nix store nor files outside the workspace | [light-snapshots.md](light-snapshots.md) (design) |
 | A tool to run flakeBOM + flakeAudit at run time (not only at image build) | [module-architecture.md](module-architecture.md#todo) (open question: flakeBOM / flakeAudit) |
 | See a guest's web app in the page (a browser / iframe on the VM's localhost) | [vm-runtime.md](vm-runtime.md#todo) (the port proxy) |
+| The module overhaul and a marketplace of modules to add (built-in, a curated registry, any flake) | [module-marketplace.md](module-marketplace.md) (plan; step 1 done; owner decisions D1–D11) |
 
 And the full UI/UX overhaul (settings consolidated, menus and protocol
 rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
@@ -78,6 +79,7 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 | Window manager | partial | [window-manager.md](window-manager.md) | The page as a desktop: tiling/floating windows (Bureau, Code, Baloo), palette, phones |
 | Light snapshots | planned | [light-snapshots.md](light-snapshots.md) | Config + secret names + current work, on the server: restore anywhere; the memory snapshot stays a local cache |
 | Module architecture | planned | [module-architecture.md](module-architecture.md) | Providers (I/O, MCP: secret, AI, gitforge…) composed by projects with glue directives |
+| Module overhaul and marketplace | planned | [module-marketplace.md](module-marketplace.md) | One manifest per module (done), format 2, server as source of truth; a catalogue to add modules from a registry or any flake |
 | UI/UX overhaul | planned | [ux-overhaul.md](ux-overhaul.md) | The big pass to make the PoC usable: one Settings area, onboarding, modules from manifests, real spaces |
 | Gaston parity | partial | [gaston-parity.md](gaston-parity.md) | Gaston's capabilities (mail, git, SSH, Telegram, accounting) mapped to modules |
 | Languages (i18n) | working | [i18n.md](i18n.md) | English and French: menu, Bureau, assistant view, catalogue |
@@ -91,6 +93,7 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 | `tests/session.mjs` | Node | state across reboots and an image update (`.#image-next`), the store cache |
 | `tests/ui-smoke.mjs` | Chromium | the page boots, exec, network through WISP, the code workbench |
 | `tests/agent-node.mjs`, `agent-live.mjs` | Node | the agent wasm against the APIs (bogus keys; a real key) |
+| `tests/guest-secrets.mjs`, `tests/catalog.mjs` | Node (`--experimental-strip-types`) | the page's guest-secret allowlist; the module manifests against their schema and the loader against the frozen catalogue |
 | ad-hoc Chromium scripts (not yet in tests/) | Chromium | boot menu, disk modes, suspend/resume, vault modes + passkey, guest secrets, SSH agent |
 
 **TODO (tests):** move the ad-hoc Chromium scenarios into `tests/` (a script
