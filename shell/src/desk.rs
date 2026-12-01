@@ -11,6 +11,7 @@
 //! module configuration on nixontabd) and secrets (each saved in the vault,
 //! encrypted to the user's key).
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use leptos::mount::mount_to;
@@ -75,6 +76,9 @@ extern "C" {
     /// The key's actions (newKey, toServer, keep, unlock, unlockPasskey): the key's new state.
     #[wasm_bindgen(method, catch, js_name = keyAction)]
     async fn key_action(this: &DeskBridge, name: &str, arg: JsValue) -> Result<JsValue, JsValue>;
+    /// Run a module's test command in the VM: `{ ok, output }` (ui/src/desk.ts).
+    #[wasm_bindgen(method, catch, js_name = testConnection)]
+    async fn test_connection(this: &DeskBridge, command: JsValue, values: JsValue) -> Result<JsValue, JsValue>;
 }
 
 // --- what the page gives ------------------------------------------------------------
@@ -85,23 +89,21 @@ struct Opt {
     label: Text,
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
+/// A module's value, as the Bureau draws it (from a manifest's value param).
+#[derive(Clone, PartialEq)]
 struct FieldDef {
     key: String,
     label: Text,
-    #[serde(rename = "type", default)]
+    /// The manifest's type: text, slug, email, email-list, url, hostport, path, model, select.
     kind: String,
-    #[serde(default)]
     default: Option<String>,
-    #[serde(default)]
     placeholder: Text,
-    #[serde(default)]
     required: bool,
-    #[serde(default)]
     options: Vec<Opt>,
-    /// A regular expression the value must match (the instance id: a-z 0-9 -).
-    #[serde(default)]
+    /// A regular expression the value must match.
     pattern: Option<String>,
+    /// Shown and needed only when these selects have these values.
+    when: BTreeMap<String, String>,
 }
 
 /// An identifier as the vault and the files want it: "Perso É" → "perso-e".
@@ -127,54 +129,167 @@ fn slug(v: &str) -> String {
     out.chars().take(32).collect()
 }
 
+fn is_email(v: &str) -> bool {
+    v.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && !b.starts_with('.') && !b.ends_with('.') && !v.contains(char::is_whitespace))
+}
+
+fn is_hostport(v: &str) -> bool {
+    let host_ok = |h: &str| !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    match v.rsplit_once(':') {
+        Some((h, p)) => host_ok(h) && p.parse::<u16>().is_ok_and(|p| p > 0),
+        None => host_ok(v),
+    }
+}
+
 /// Why a field's value is not valid, if it is not (empty is the "required" check's job).
+/// The same rules as the server's (server/src/catalog.rs), so a save is not refused there.
 fn field_problem(f: &FieldDef, v: &str) -> Option<String> {
     let v = v.trim();
     if v.is_empty() {
         return None;
     }
-    let bad = match f.kind.as_str() {
-        "email" => !v.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && !b.ends_with('.')),
-        "url" => !(v.starts_with("https://") || v.starts_with("http://")),
-        _ => f.pattern.as_ref().is_some_and(|p| !js_sys::RegExp::new(p, "").test(v)),
+    let msg = match f.kind.as_str() {
+        "email" if !is_email(v) => tr("not an email address"),
+        "email-list" if !v.split([',', ' ', '\n']).filter(|s| !s.is_empty()).all(is_email) => tr("email addresses, separated by commas"),
+        "url" if !(v.starts_with("https://") || v.starts_with("http://")) => tr("an address starting with https://"),
+        "hostport" if !is_hostport(v) => tr("a server name, and its port after a colon if needed"),
+        "slug" if !v.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || v.len() > 32 => tr("lowercase letters, digits and -"),
+        _ if f.pattern.as_ref().is_some_and(|p| !js_sys::RegExp::new(p, "").test(v)) => tr("lowercase letters, digits and -"),
+        _ => return None,
     };
-    bad.then(|| match f.kind.as_str() {
-        "email" => tr("not an email address").to_string(),
-        "url" => tr("an address starting with https://").to_string(),
-        _ => tr("lowercase letters, digits and -").to_string(),
+    Some(msg.to_string())
+}
+
+/// Do these values meet a `when` (each named select has that value, or that default)?
+fn shows(fields: &[FieldDef], when: &BTreeMap<String, String>, values: &Value) -> bool {
+    when.iter().all(|(k, want)| {
+        let v = values.get(k).and_then(Value::as_str).map(str::to_owned)
+            .or_else(|| fields.iter().find(|f| &f.key == k).and_then(|f| f.default.clone()))
+            .unwrap_or_default();
+        &v == want
     })
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct SecretDef {
+    /// Its vault name; `{instance}` is the instance's id.
     name: String,
     label: Text,
+    help: Text,
+    when: BTreeMap<String, String>,
+}
+
+#[derive(Clone, PartialEq)]
+struct InstancesDef {
+    label: Text,
+    add: Text,
+    id_field: String,
+    /// The value that names an instance for the user (a mailbox's address), if any.
+    label_field: Option<String>,
+}
+
+/// A module as the Bureau uses it, from its format 2 manifest (ui/public/modules/,
+/// doc/functionnalities/module-marketplace.md). `id` is its key in the
+/// configuration (the manifest's legacyId until the Bureau reads version 2).
+#[derive(Clone, Deserialize, PartialEq)]
+#[serde(from = "ManifestDef")]
+struct ModuleDef {
+    id: String,
+    /// provider, agent or project.
+    kind: String,
+    name: Text,
+    icon: String,
+    summary: Text,
+    space: Option<String>,
+    instances: Option<InstancesDef>,
+    fields: Vec<FieldDef>,
+    secrets: Vec<SecretDef>,
+    /// "Test the connection": a command run in the VM, `{param}` from the instance's values.
+    test: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct ParamDef {
+    name: String,
+    kind: String,
+    #[serde(rename = "type", default)]
+    vtype: String,
+    #[serde(default)]
+    label: Text,
+    #[serde(default)]
+    placeholder: Text,
+    #[serde(default)]
+    default: Option<String>,
+    #[serde(default)]
+    required: bool,
+    #[serde(default)]
+    pattern: Option<String>,
+    #[serde(default)]
+    options: Vec<Opt>,
+    #[serde(default)]
+    when: BTreeMap<String, String>,
+    #[serde(default)]
+    secret: String,
     #[serde(default)]
     help: Text,
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
-struct InstancesDef {
+#[derive(Deserialize)]
+struct ManifestInstances {
     label: Text,
     add: Text,
-    #[serde(rename = "idField")]
-    id_field: String,
+    #[serde(rename = "idParam")]
+    id_param: String,
+    #[serde(rename = "labelParam", default)]
+    label_param: Option<String>,
 }
 
-#[derive(Clone, Deserialize, PartialEq)]
-struct ModuleDef {
-    id: String,
+#[derive(Deserialize)]
+struct TestDef {
+    command: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ManifestDef {
+    #[serde(rename = "legacyId")]
+    legacy_id: String,
+    kind: String,
     name: Text,
     icon: String,
     summary: Text,
     #[serde(default)]
     space: Option<String>,
     #[serde(default)]
-    instances: Option<InstancesDef>,
+    instances: Option<ManifestInstances>,
     #[serde(default)]
-    fields: Vec<FieldDef>,
+    params: Vec<ParamDef>,
     #[serde(default)]
-    secrets: Vec<SecretDef>,
+    test: Option<TestDef>,
+}
+
+impl From<ManifestDef> for ModuleDef {
+    fn from(m: ManifestDef) -> Self {
+        let id_param = m.instances.as_ref().map(|i| format!("{{{}}}", i.id_param));
+        let (values, secrets): (Vec<ParamDef>, Vec<ParamDef>) = m.params.into_iter().partition(|p| p.kind == "value");
+        ModuleDef {
+            id: m.legacy_id,
+            kind: m.kind,
+            name: m.name,
+            icon: m.icon,
+            summary: m.summary,
+            space: m.space,
+            fields: values.into_iter().map(|p| FieldDef {
+                key: p.name, label: p.label, kind: p.vtype, default: p.default, placeholder: p.placeholder,
+                required: p.required, options: p.options, pattern: p.pattern, when: p.when,
+            }).collect(),
+            secrets: secrets.into_iter().map(|p| SecretDef {
+                name: match &id_param { Some(ip) => p.secret.replace(ip.as_str(), "{instance}"), None => p.secret },
+                label: p.label, help: p.help, when: p.when,
+            }).collect(),
+            instances: m.instances.map(|i| InstancesDef { label: i.label, add: i.add, id_field: i.id_param, label_field: i.label_param }),
+            test: m.test.map(|t| t.command),
+        }
+    }
 }
 
 const ASSIST_WIDE_KEY: &str = "nixontab.assist.wide";
@@ -397,17 +512,19 @@ impl Desk {
         }
         let cfg = self.module_cfg(&m.id);
         let secrets = self.secrets();
-        let filled = |values: &Value| m.fields.iter().filter(|f| f.required).all(|f| values.get(&f.key).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()));
+        let filled = |values: &Value| m.fields.iter().filter(|f| f.required && shows(&m.fields, &f.when, values))
+            .all(|f| values.get(&f.key).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()));
         let has = |name: &str| secrets.iter().any(|s| s == name);
-        let ok = if m.instances.is_some() {
+        let ok = if let Some(inst) = &m.instances {
             let list = cfg.get("instances").and_then(Value::as_array).cloned().unwrap_or_default();
             !list.is_empty()
                 && list.iter().all(|i| {
-                    let id = i.get("id").and_then(Value::as_str).unwrap_or("");
-                    filled(i) && m.secrets.iter().filter(|_s| m.id != "sites" || i.get("publish").and_then(Value::as_str) == Some("ftp")).all(|s| has(&s.name.replace("{instance}", id)))
+                    let id = i.get(&inst.id_field).and_then(Value::as_str).unwrap_or("");
+                    filled(i) && m.secrets.iter().filter(|s| shows(&m.fields, &s.when, i)).all(|s| has(&s.name.replace("{instance}", id)))
                 })
         } else {
-            filled(&cfg.get("values").cloned().unwrap_or_default()) && m.secrets.iter().all(|s| has(&s.name))
+            let values = cfg.get("values").cloned().unwrap_or_default();
+            filled(&values) && m.secrets.iter().filter(|s| shows(&m.fields, &s.when, &values)).all(|s| has(&s.name))
         };
         if ok { "ready" } else { "todo" }
     }
@@ -1169,11 +1286,27 @@ fn status_chip(st: &'static str) -> impl IntoView {
     view! { <span class=cls>{txt}</span> }
 }
 
+fn module_card(d: Desk, m: ModuleDef) -> impl IntoView {
+    let id = m.id.clone();
+    let id2 = m.id.clone();
+    let m2 = m.clone();
+    view! {
+        <button type="button" class="card module" class:selected=move || d.open.get().as_deref() == Some(id.as_str())
+            on:click=move |_| d.open.set(Some(id2.clone()))>
+            <span class=format!("badge-ico {}", m.icon) inner_html=icon(&m.icon)></span>
+            <span class="module-txt"><b>{m.name.get()}</b><small>{m.summary.get()}</small></span>
+            {move || status_chip(d.status(&m2))}
+        </button>
+    }
+}
+
 fn view_connections(d: Desk) -> impl IntoView {
-    // The assistant's module (its model and key) is in the Assistant section.
+    // The agents (the assistant: its model and key) are in the Assistant section.
     let catalog: Vec<ModuleDef> = d.info.with_untracked(|i| i.as_ref().map(|i| i.catalog.clone()).unwrap_or_default())
-        .into_iter().filter(|m| m.id != "assistant").collect();
-    let cards = catalog.clone();
+        .into_iter().filter(|m| m.kind != "agent").collect();
+    // Services (providers: your mail, your accounting) first, then projects (a website).
+    let group = |kind: &str| catalog.iter().filter(|m| m.kind == kind).cloned().collect::<Vec<_>>();
+    let (services, projects) = (group("provider"), group("project"));
     view! {
         <div class="section-body modules">
             <header class="section-head">
@@ -1181,22 +1314,15 @@ fn view_connections(d: Desk) -> impl IntoView {
                 {save_button(d)}
             </header>
             <div class="modules-layout" class:detail=move || d.open.get().is_some()>
-                <div class="cards modules-grid">
-                    {cards.into_iter().map(|m| {
-                        let id = m.id.clone();
-                        let id2 = m.id.clone();
-                        let id3 = m.id.clone();
-                        let m2 = m.clone();
-                        view! {
-                            <button type="button" class="card module" class:selected=move || d.open.get().as_deref() == Some(id.as_str())
-                                on:click=move |_| d.open.set(Some(id2.clone()))>
-                                <span class=format!("badge-ico {}", m.icon) inner_html=icon(&m.icon)></span>
-                                <span class="module-txt"><b>{m.name.get()}</b><small>{m.summary.get()}</small></span>
-                                {move || status_chip(d.status(&m2))}
-                                <span class="hidden">{id3.clone()}</span>
-                            </button>
-                        }
-                    }).collect_view()}
+                <div class="modules-groups">
+                    {(!services.is_empty()).then(|| view! {
+                        <h3 class="group-title">{tr("Services")}<small>{tr("your accounts elsewhere: mail, accounting…")}</small></h3>
+                        <div class="cards modules-grid">{services.into_iter().map(|m| module_card(d, m)).collect_view()}</div>
+                    })}
+                    {(!projects.is_empty()).then(|| view! {
+                        <h3 class="group-title">{tr("Projects")}<small>{tr("what you build with them: a website…")}</small></h3>
+                        <div class="cards modules-grid">{projects.into_iter().map(|m| module_card(d, m)).collect_view()}</div>
+                    })}
                 </div>
                 {move || d.open.get().and_then(|id| catalog.iter().find(|m| m.id == id).cloned()).map(|m| view_module(d, m, true))}
             </div>
@@ -1270,7 +1396,7 @@ fn input_for(f: &FieldDef, value: String, on_input: impl Fn(String) + 'static + 
         kind => {
             let t = match kind { "email" => "email", "url" => "url", _ => "text" };
             // An identifier (the instance's short name) is normalised as it is typed.
-            let is_id = f.key == "id";
+            let is_id = f.kind == "slug";
             let shown = RwSignal::new(value);
             let problem = { let f = f.clone(); move || field_problem(&f, &shown.get()) };
             let problem2 = problem.clone();
@@ -1290,8 +1416,11 @@ fn input_for(f: &FieldDef, value: String, on_input: impl Fn(String) + 'static + 
     }
 }
 
-/// A secret: set or not (never shown), and a field to give or replace it.
-fn view_secret(d: Desk, s: SecretDef, name: String) -> impl IntoView {
+/// A secret: set or not (never shown), and a field to give or replace it. `whose`:
+/// what it belongs to, in the user's words (a mailbox's address), never the vault name.
+fn view_secret(d: Desk, s: SecretDef, name: String, whose: Option<String>) -> impl IntoView {
+    let label = match &whose { Some(w) if !w.is_empty() => format!("{} · {}", s.label.get(), w), _ => s.label.get() };
+    let label2 = label.clone();
     let value = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let n = name.clone();
@@ -1303,6 +1432,7 @@ fn view_secret(d: Desk, s: SecretDef, name: String) -> impl IntoView {
         }
         let bridge = d.bridge.get_value();
         let name = name.clone();
+        let label = label2.clone();
         busy.set(true);
         spawn_local(async move {
             let r = bridge.put_secret(&name, &v).await;
@@ -1310,7 +1440,7 @@ fn view_secret(d: Desk, s: SecretDef, name: String) -> impl IntoView {
             match r {
                 Ok(_) => {
                     value.set(String::new());
-                    d.notify(true, trf("{0}: saved in your vault", &[&name]));
+                    d.notify(true, trf("{0}: saved in your vault", &[&label]));
                     d.reload();
                 }
                 Err(e) => d.notify(false, err_text(e)),
@@ -1320,7 +1450,7 @@ fn view_secret(d: Desk, s: SecretDef, name: String) -> impl IntoView {
     let save2 = save.clone();
     view! {
         <div class="field secret">
-            <label>{s.label.get()}
+            <label>{label}
                 <span class="secret-state" class:ok=is_set.clone()>{let is_set = is_set.clone(); move || if is_set() { tr("saved") } else { tr("to provide") }}</span>
             </label>
             <div class="secret-row">
@@ -1352,10 +1482,13 @@ fn view_module(d: Desk, m: ModuleDef, closable: bool) -> impl IntoView {
         view_instances(d, m.clone(), inst).into_any()
     } else {
         let fields = m.fields.clone();
+        let all_fields = m.fields.clone();
         let mid = id.clone();
+        let values = { let mid = mid.clone(); move || d.module_cfg(&mid).get("values").cloned().unwrap_or_default() };
         view! {
             <div class="form">
                 {fields.into_iter().map(|f| {
+                    let visible = { let (all, w, values) = (all_fields.clone(), f.when.clone(), values.clone()); Memo::new(move |_| shows(&all, &w, &values())) };
                     let mid = mid.clone();
                     let key = f.key.clone();
                     let current = d.module_cfg(&mid).get("values").and_then(|v| v.get(&key)).and_then(Value::as_str).map(str::to_owned)
@@ -1364,14 +1497,20 @@ fn view_module(d: Desk, m: ModuleDef, closable: bool) -> impl IntoView {
                         let vals = o.entry("values").or_insert_with(|| json!({}));
                         if let Some(obj) = vals.as_object_mut() { obj.insert(key, json!(v)); }
                     }) };
-                    view! {
+                    let field = view! {
                         <div class="field">
                             <label>{f.label.get()}{f.required.then_some(view! { <span class="req">"*"</span> })}</label>
                             {input_for(&f, current, on_input)}
                         </div>
-                    }
+                    };
+                    view! { <div class="field-slot" class:hidden=move || !visible.get()>{field}</div> }
                 }).collect_view()}
-                {m.secrets.clone().into_iter().map(|s| { let n = s.name.clone(); view_secret(d, s, n) }).collect_view()}
+                {m.secrets.clone().into_iter().map(|s| {
+                    let visible = { let (all, w, values) = (all_fields.clone(), s.when.clone(), values.clone()); Memo::new(move |_| shows(&all, &w, &values())) };
+                    let n = s.name.clone();
+                    view! { <div class="field-slot" class:hidden=move || !visible.get()>{view_secret(d, s, n, None)}</div> }
+                }).collect_view()}
+                {m.test.clone().map(|cmd| view_test(d, cmd, values.clone()))}
             </div>
         }
         .into_any()
@@ -1420,13 +1559,18 @@ fn view_instances(d: Desk, m: ModuleDef, inst: InstancesDef) -> impl IntoView {
                 let remove = move |_| d.update_module(&mid_del, |o| {
                     if let Some(a) = o.get_mut("instances").and_then(Value::as_array_mut) { if i < a.len() { a.remove(i); } }
                 });
-                let fields = m.fields.clone();
-                let ftp = values.get("publish").and_then(Value::as_str) == Some("ftp");
-                let secrets: Vec<SecretDef> = m.secrets.iter().filter(|_| m.id != "sites" || ftp).cloned().collect();
+                let fields: Vec<FieldDef> = m.fields.iter().filter(|f| shows(&m.fields, &f.when, &values)).cloned().collect();
+                let secrets: Vec<SecretDef> = m.secrets.iter().filter(|s| shows(&m.fields, &s.when, &values)).cloned().collect();
+                // What the user calls it: its address (labelParam), else its short name.
+                let whose = inst.label_field.as_ref().and_then(|k| values.get(k)).and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned).unwrap_or_else(|| instance_id.clone());
+                let title = if whose.is_empty() { format!("{} #{}", label, i + 1) } else { format!("{} {}", label, whose) };
+                let test = (!instance_id.is_empty()).then(|| m.test.clone()).flatten();
+                let values_now = values.clone();
                 view! {
                     <div class="instance">
                         <header>
-                            <b>{format!("{} {}", label, if instance_id.is_empty() { format!("#{}", i + 1) } else { instance_id.clone() })}</b>
+                            <b>{title}</b>
                             <button type="button" class="ghost small" on:click=remove>{tr("Remove")}</button>
                         </header>
                         <div class="form">
@@ -1449,13 +1593,53 @@ fn view_instances(d: Desk, m: ModuleDef, inst: InstancesDef) -> impl IntoView {
                             {if instance_id.is_empty() {
                                 view! { <p class="help">{tr("Give a short name first: the secrets depend on it.")}</p> }.into_any()
                             } else {
-                                secrets.into_iter().map(|s| { let n = s.name.replace("{instance}", &instance_id); view_secret(d, s, n) }).collect_view().into_any()
+                                secrets.into_iter().map(|s| { let n = s.name.replace("{instance}", &instance_id); view_secret(d, s, n, Some(whose.clone())) }).collect_view().into_any()
                             }}
+                            {test.map(|cmd| view_test(d, cmd, move || values_now.clone()))}
                         </div>
                     </div>
                 }
             }).collect_view()}
             <button type="button" class="add" on:click=add>"+ "{inst.add.get()}</button>
+        </div>
+    }
+}
+
+/// "Test the connection": the module's test command, run in the VM with these values
+/// (saved first: the programs read their configuration from the session).
+fn view_test(d: Desk, command: Vec<String>, values: impl Fn() -> Value + 'static) -> impl IntoView {
+    let state = RwSignal::new(None::<(bool, String)>);
+    let busy = RwSignal::new(false);
+    let run = move |_| {
+        let bridge = d.bridge.get_value();
+        let (cmd, vals) = (to_js(&command), to_js(&values()));
+        busy.set(true);
+        state.set(None);
+        spawn_local(async move {
+            let r = bridge.test_connection(cmd, vals).await;
+            busy.set(false);
+            state.set(Some(match r {
+                Ok(v) => {
+                    let ok = js_sys::Reflect::get(&v, &"ok".into()).ok().and_then(|x| x.as_bool()).unwrap_or(false);
+                    let out = js_sys::Reflect::get(&v, &"output".into()).ok().and_then(|x| x.as_string()).unwrap_or_default();
+                    (ok, out)
+                }
+                Err(e) => (false, err_text(e)),
+            }));
+        });
+    };
+    view! {
+        <div class="test-connection">
+            <button type="button" class="ghost" disabled=move || busy.get() || d.dirty.get() on:click=run
+                title=move || if d.dirty.get() { tr("Save first: the test uses the saved settings") } else { "" }>
+                {move || if busy.get() { tr("Testing…") } else { tr("Test the connection") }}
+            </button>
+            {move || state.get().map(|(ok, out)| view! {
+                <span class="chip" class:ok=ok class:bad=!ok>{if ok { tr("Connected") } else { tr("Failed") }}</span>
+                {(!ok && !out.is_empty()).then(|| view! {
+                    <details class="test-details"><summary>{tr("Details")}</summary><pre class="test-output">{out}</pre></details>
+                })}
+            })}
         </div>
     }
 }

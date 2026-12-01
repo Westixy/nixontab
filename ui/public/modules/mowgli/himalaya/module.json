@@ -43,7 +43,8 @@
       "en": "Add a mailbox",
       "fr": "Ajouter une boîte"
     },
-    "idParam": "id"
+    "idParam": "id",
+    "labelParam": "address"
   },
   "params": [
     {
@@ -165,5 +166,14 @@
   ],
   "persist": [
     "~/.cache/himalaya"
-  ]
+  ],
+  "test": {
+    "command": [
+      "himalaya",
+      "folder",
+      "list",
+      "--account",
+      "{id}"
+    ]
+  }
 }

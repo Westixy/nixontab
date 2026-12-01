@@ -13,9 +13,9 @@
 - L123: Dependencies
 - L128: Known problems
 - L132: TODO
-- L160: Tests
-  - L162: Covered
-  - L166: Not covered
+- L174: Tests
+  - L176: Covered
+  - L180: Not covered
 
 <!-- /index -->
 
@@ -141,6 +141,20 @@ revisit if needed:
   in French; the boot menu itself still exists (behind "Changer") and keeps
   the key section; Connexions is still today's module forms (providers:
   phase 3).
+- **Step A, Connexions from the manifests (done 2026-12-01)**: the Bureau
+  reads the format 2 manifests (`ModuleDef` from `ManifestDef`, desk.rs):
+  services (providers) and projects in two groups, agents in Assistant; a
+  field or secret shown by its `when` (no more hard-coded `sites` case);
+  values checked by type as the server does (email, email list, host:port,
+  slug, URL); an instance named by its meaning (`instances.labelParam`: the
+  mailbox's address) and its secret too, never the vault name; **"Test the
+  connection"** runs the manifest's `test.command` in the VM on the saved
+  settings (himalaya: `folder list`), the reason folded under "Details".
+  Tested: `tests/ui-connections.mjs` (Chromium, the VM, 9 checks). The
+  configuration is still keyed by legacy ids (`/api/modules`).
+- **Next steps, in order**: B. Baloo is IronClaw's window (`ironclaw serve`
+  through the port proxy); C. settings on the server (below); D. onboarding;
+  E. the Courrier space; F. visible states, the design system, admin.
 - **Settings on the server**: the user's profile on the server with one
   versioned settings schema and migrations, localStorage as a cache (Machine
   is still per browser, localStorage); the window layout goes with it

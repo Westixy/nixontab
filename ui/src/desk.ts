@@ -136,7 +136,8 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
       return {
         user: { username: vault.account.username, mode: vault.account.mode, admin: !!vault.account.admin, impersonatedBy: vault.account.impersonatedBy ?? null },
         machine: { cpus: settings.cpus, memoryMiB: settings.memoryMiB, diskGiB: settings.diskGiB ?? null, persistence: vm.persistence, resumed: vm.resumed, keepBlocked: ctx.keepBlocked ?? null },
-        catalog: cat.modules,
+        // The Bureau reads the format 2 manifests (shell/src/desk.rs, ModuleDef from ManifestDef).
+        catalog: cat.manifests,
         modules,
         secrets,
         sshPublicKey: ssh,
@@ -189,6 +190,16 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
       location.reload()
     },
     setStartInterface: (ui: Interface) => rememberInterface(ui),
+    // Réglages › Connexions › "Test the connection": a module's test command
+    // (its manifest's `test.command`, `{param}` from the instance's values), as
+    // the user in the VM, on the saved settings (the session's files).
+    testConnection: async (command: string[], values: Record<string, unknown>) => {
+      const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+      const args = command.map((a) => a.replace(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (_, k) => String(values?.[k] ?? '')))
+      const r = await vm.exec(`NO_COLOR=1 TERM=dumb ${args.map(q).join(' ')}`, { timeoutMs: 30_000, maxOutput: 4000 })
+      const plain = r.output.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim()
+      return { ok: r.exitCode === 0, output: plain.split('\n').slice(-8).join('\n') }
+    },
     // Réglages › Moi › Sécurité: who holds the key (as the boot menu's Key section).
     keyAction: async (name: string, arg?: unknown) => {
       let key: string | undefined

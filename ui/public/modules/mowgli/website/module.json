@@ -123,8 +123,8 @@
         "fr": "Mot de passe FTP"
       },
       "help": {
-        "en": "Only for FTP publishing. GitHub: \"Connect GitHub\" in Account; SSH: your SSH key (Account).",
-        "fr": "Seulement pour une publication FTP. GitHub : « Connecter GitHub » dans Compte ; SSH : ta clé SSH (Compte)."
+        "en": "Only for FTP publishing. GitHub: « Connect GitHub » below; SSH: your SSH key (Me).",
+        "fr": "Seulement pour une publication FTP. GitHub : « Connecter GitHub » plus bas ; SSH : ta clé SSH (Moi)."
       },
       "consumers": [
         "lftp"

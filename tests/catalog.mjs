@@ -86,6 +86,8 @@ for (const id of index.modules) {
   const values = new Map(m.params.filter((p) => p.kind === "value").map((p) => [p.name, p]));
   assert.ok(m.params.findIndex((p) => p.kind === "secret") === -1 || m.params.slice(m.params.findIndex((p) => p.kind === "secret")).every((p) => p.kind === "secret"), `${id}: values first, then secrets`);
   if (m.instances) assert.ok(values.has(m.instances.idParam), `${id}: instances.idParam is not a value param`);
+  if (m.instances?.labelParam) assert.ok(values.has(m.instances.labelParam), `${id}: instances.labelParam is not a value param`);
+  for (const a of m.test?.command ?? []) for (const [, ref] of a.matchAll(/\{([^}]+)\}/g)) assert.ok(values.has(ref), `${id}: test {${ref}} is not a value param`);
   for (const p of m.params) {
     if (p.options && p.default != null) assert.ok(p.options.some((o) => o.value === p.default), `${id}.${p.name}: default not an option`);
     if (p.pattern) new RegExp(p.pattern);
@@ -102,7 +104,9 @@ for (const id of index.modules) {
 // The loader adapts them to exactly today's catalogue, and keeps the manifests.
 const fromDisk = (p) => Promise.resolve(read(path.join(dir, p)));
 const catalog = await loadCatalogFrom(fromDisk);
-assert.deepEqual({ version: catalog.version, modules: catalog.modules }, read(path.join(root, "tests/fixtures/catalog-v1.json")), "the adapted catalogue differs from catalog-v1.json");
+// Help texts may be reworded since; everything else (ids, fields, secrets' names, labels) is as frozen.
+const noHelp = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === "help" ? undefined : x)));
+assert.deepEqual(noHelp({ version: catalog.version, modules: catalog.modules }), noHelp(read(path.join(root, "tests/fixtures/catalog-v1.json"))), "the adapted catalogue differs from catalog-v1.json");
 assert.deepEqual(catalog.manifests.map((m) => m.id), index.modules, "the manifests keep index.json's order");
 assert.ok(catalog.manifests.every((m) => !("$schema" in m)), "the manifests without $schema");
 

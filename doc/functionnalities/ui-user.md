@@ -13,9 +13,9 @@
 - L118: Dependencies
 - L124: Known problems
 - L138: TODO
-- L150: Tests
-  - L152: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
-  - L170: Not covered
+- L153: Tests
+  - L155: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
+  - L173: Not covered
 
 <!-- /index -->
 
@@ -141,8 +141,11 @@ icons; under 900 px Réglages' tabs go on top; under 640 px the choices stack.
   [ux-overhaul.md](ux-overhaul.md#todo).
 - Moi: passkeys and devices (sessions) list; change the password: the
   backend is in [accounts.md](accounts.md#todo), the UI goes in Moi.
-- Connexions: providers by type (phase 3, module-architecture.md), "Test
-  the connection", secrets by their meaning.
+- Connexions (**step A done 2026-12-01**, ux-overhaul.md): from the format 2
+  manifests, services and projects grouped, `when`, names by meaning, "Test
+  the connection" (himalaya). Left: tests for the other modules (Dolibarr's
+  key has no guest consumer: a server-side test), providers split by type
+  (module-marketplace.md).
 - The spaces themselves: Courrier ([mail-account.md](../ai-modules/mail-account.md#todo)),
   Sites ([website.md](../ai-modules/website.md#todo)), Compta
   ([accounting-dolibarr.md](../ai-modules/accounting-dolibarr.md#todo)).
