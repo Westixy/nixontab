@@ -112,29 +112,13 @@ Verified (Bun, Node and Chromium): boot to `multi-user.target` in ~15 s (no fail
 cache.nixos.org, workbench with explorer and terminals, the user's state and store cache
 across reboots and an image update, suspend (0.8 s, ~190 MiB) and resume (3 s) in Chromium.
 
-Next:
-- Secrets delivered at session start, in `/run`.
-- Reach the guest's servers from the page (a port proxy over `vm.fetch`/`connect`).
-- Server side: the same image under Bun (`createKernel` in Node mode) for remote sessions.
-- Per-user configs built on a server, binary cache, remote `nix develop`.
+Next: each page's **TODO** section; the big items and where they land are in
+[doc/functionnalities/index.md](doc/functionnalities/index.md) (Big TODOs).
 
+## Manual todos
 
-# Manual todos:
-
-- Rectification sur l'objectif du projet:
-
- - Un assistant pour des users non technique qui leur permet de gerer des petits serveur http et faire leur gestion de mail et compta pepouse.
- - Un admin peut leur preconfigurer leur compte
- - en gros, baloo c'est leur secretaire compta double d'un webmaster et inge secu
- - On prend l'utilisateur par la main. On l'aide a configurer ce qu'il a besoin et on le carresse dans le sens du poil
-
-- Definir une tarification
-- ajouter un system de backup securise
-- definir un system de deployment
-- Ajoute un system de scheduler pour les action repetitives, a executer cote serveur
-- rendre le chatbot fonctionnel avec les directives et directives de modules
-- ameliorer la gestion des secrets, on doit pouvoir mettre des fichiers en tant que secret, des variables d'environmente
-- ajoute un system de reload via l interface sans completement redemarrer l'os
-- ameliorer les snapshots, ne prendre que les configs/secrets qui permettent de recreer la session + le contenu de travail courrant, pas le nix store ni des fichier en dehors du workspace lie aux modules ou aux taches en cours
-
-- un outil pour lancer la flakeBOM+audit au run, et peut-etr un moyen d'ouvrir un navigateur / iframe du localhost de la machine, pour avoir un rendu d'une webapp in VM 
+Moved: the product's goal and the big TODOs (pricing, backups, deployment,
+scheduler, directives, secrets as files/env, reload, light snapshots,
+flakeBOM/audit at run time, guest web apps in the page) are in
+[doc/functionnalities/index.md](doc/functionnalities/index.md), each with the
+page where it lands.

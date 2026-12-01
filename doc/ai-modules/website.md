@@ -13,9 +13,9 @@
 - L44: Dependencies
 - L49: Known problems
 - L53: TODO
-- L57: Tests
-  - L59: Covered
-  - L63: Not covered
+- L59: Tests
+  - L61: Covered
+  - L65: Not covered
 
 <!-- /index -->
 
@@ -52,7 +52,9 @@ Planned: clone on first open; a port proxy shows the dev server in the page;
 
 ## TODO
 
-- The Sites space; the port proxy; split the catalogue into typed modules.
+- The Sites space (preview, publish; from ui-user.md).
+- Preview the dev server: the port proxy, see [vm-runtime.md](../functionnalities/vm-runtime.md#todo).
+- Split out of today's `sites` entry: see [modules.md](../functionnalities/modules.md#todo).
 
 ## Tests
 

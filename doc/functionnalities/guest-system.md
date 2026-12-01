@@ -13,9 +13,9 @@
 - L78: Dependencies
 - L84: Known problems
 - L92: TODO
-- L97: Tests
-  - L99: Covered
-  - L106: Not covered
+- L98: Tests
+  - L100: Covered
+  - L107: Not covered
 
 <!-- /index -->
 
@@ -92,7 +92,8 @@ there is none; `/etc/nixos` is persisted, so the user's edits stay.
 ## TODO
 
 - Boot time (~15 s): trim services.
-- Per-user images built by the server from the module configuration.
+- Per-user images built by the server from the module configuration: see
+  [module-protocol.md](module-protocol.md#todo).
 
 ## Tests
 

@@ -15,9 +15,9 @@
 - L194: Dependencies
 - L201: Known problems
 - L208: TODO
-- L218: Tests
-  - L220: Covered
-  - L228: Not covered
+- L224: Tests
+  - L226: Covered
+  - L234: Not covered
 
 <!-- /index -->
 
@@ -208,10 +208,16 @@ directives → the index (modules and tools).
 ## TODO
 
 - **Rebuild the VM when the modules change** (above): modules as NixOS modules,
-  images built and cached by configuration hash, `/api/image`, "new system
-  available" in the boot menu. Until then: packages pre-installed in the base image.
+  images built and cached by configuration hash (a server binary cache),
+  `/api/image`, "new system available" in the boot menu; the page boots it and
+  the data disk follows (persistence.md handles image changes). Until then:
+  packages pre-installed in the base image. Linked from guest-system.md,
+  lean-image.md, modules.md.
 - Move the catalogue to manifests (`modules/<id>/module.json`) with these fields.
-- Tool effects and technical confirmations in the agent.
+- Tool effects and **technical confirmations** in the agent: a send or a
+  publish is a tool that needs the user's click (shown as buttons,
+  ux-overhaul.md), not a rule in the prompt; for mail, a wrapper that checks
+  `sendTo`. Linked from agent-baloo.md, mail-account.md, gaston-parity.md.
 - Sync edits of `~/.session-config/` back to the server.
 - Organisations (orga scope).
 

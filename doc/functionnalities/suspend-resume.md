@@ -64,7 +64,7 @@ resumed with the very disk it was taken with; otherwise the page boots.
 ## TODO
 
 - Faster encryption (a worker, or WebCrypto for the payload).
-- Move the Chromium scenarios into `tests/`.
+- Chromium scenarios into `tests/`: see [index.md](index.md#tests-at-a-glance).
 
 ## Tests
 

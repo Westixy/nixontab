@@ -13,9 +13,9 @@
 - L52: Dependencies
 - L57: Known problems
 - L62: TODO
-- L67: Tests
-  - L69: Covered
-  - L76: Not covered
+- L68: Tests
+  - L70: Covered
+  - L77: Not covered
 
 <!-- /index -->
 
@@ -61,8 +61,9 @@ multi-account, JSON output). Several accounts: one module instance each.
 
 ## TODO
 
-- A technical gate for sending (a wrapper checking `sendTo`, a confirmation).
-- The Courrier space (list, read, drafts).
+- A technical gate for sending (a wrapper checking `sendTo`): see
+  [module-protocol.md](../functionnalities/module-protocol.md#todo).
+- The Courrier space (list, read, drafts; from ui-user.md).
 
 ## Tests
 

@@ -10,9 +10,9 @@
 - L45: Dependencies
 - L50: Known problems
 - L56: TODO
-- L61: Tests
-  - L63: Covered (Bun + nixontabd, ad-hoc)
-  - L74: Not covered
+- L62: Tests
+  - L64: Covered (Bun + nixontabd, ad-hoc)
+  - L75: Not covered
 
 <!-- /index -->
 
@@ -56,7 +56,8 @@ vault. Programs only see `ANTHROPIC_API_KEY=added-by-nixontab`.
 ## TODO
 
 - Per-user quotas, model allowlist, usage log.
-- More providers (OpenAI-compatible endpoints from the module config).
+- More providers (OpenAI-compatible endpoints from the module config: an
+  `llm-openai` module, sibling of llm-anthropic.md).
 
 ## Tests
 

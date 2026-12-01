@@ -13,9 +13,9 @@
 - L44: Dependencies
 - L49: Known problems
 - L54: TODO
-- L59: Tests
-  - L61: Covered
-  - L66: Not covered
+- L60: Tests
+  - L62: Covered
+  - L67: Not covered
 
 <!-- /index -->
 
@@ -53,8 +53,9 @@ reads the key from the vault (test setup).
 
 ## TODO
 
-- Organisation keys (scope orga); quotas; an OpenAI-compatible sibling
-  (`llm-openai`).
+- Organisation keys (scope orga).
+- Quotas; an OpenAI-compatible sibling (`llm-openai`): see
+  [llm-endpoint.md](../functionnalities/llm-endpoint.md#todo).
 
 ## Tests
 

@@ -54,7 +54,7 @@ Not the `gaston-compta` repository (it holds a specific site's configuration).
 
 ## TODO
 
-- The client and its commands; the Compta space.
+- The client and its commands; the Compta space (from ui-user.md).
 
 ## Tests
 

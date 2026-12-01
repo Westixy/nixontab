@@ -70,7 +70,7 @@ not resumed, the user's state and store cache follow (persistence.md).
 ## TODO
 
 - "Restart to install" after enabling a module.
-- Per-user images (module-protocol.md).
+- Per-user images: see [module-protocol.md](module-protocol.md#todo).
 
 ## Tests
 

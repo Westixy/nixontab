@@ -13,9 +13,9 @@
 - L41: Dependencies
 - L45: Known problems
 - L50: TODO
-- L54: Tests
-  - L56: Covered
-  - L60: Not covered
+- L60: Tests
+  - L62: Covered
+  - L66: Not covered
 
 <!-- /index -->
 
@@ -49,7 +49,13 @@ connects; stdio servers run in the VM as the user; HTTP ones go through WISP.
 
 ## TODO
 
-- Everything.
+- The bridge for the page agent: stdio servers spawned in the VM over exec/vsock.
+- The agents (Baloo, IronClaw) list the enabled `mcp` modules and connect;
+  HTTP servers through WISP, `token` from the vault.
+- Per project, the generated `.nixontab/mcp.json` (and `.mcp.json` for Claude
+  Code), module-architecture.md.
+- Where the servers run (VM, server, page): an open question of
+  [module-architecture.md](../functionnalities/module-architecture.md#todo).
 
 ## Tests
 

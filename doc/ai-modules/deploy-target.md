@@ -13,9 +13,9 @@
 - L44: Dependencies
 - L49: Known problems
 - L53: TODO
-- L57: Tests
-  - L59: Covered
-  - L63: Not covered
+- L63: Tests
+  - L65: Covered
+  - L69: Not covered
 
 <!-- /index -->
 
@@ -52,7 +52,13 @@ yes.
 
 ## TODO
 
-- Everything.
+- `lftp` and `rsync` in the guest (per-user images, module-protocol.md), with
+  `ftp/*` declared for `lftp` only (guest-secrets.md).
+- Publish = a dry run (the diff) shown, then the user's yes: the technical gate
+  of [module-protocol.md](../functionnalities/module-protocol.md#todo).
+- Split out of today's `sites` catalogue entry ([modules.md](../functionnalities/modules.md#todo)).
+- Becomes the project's `host` provider (module-architecture.md: `[providers.host]`,
+  publish `dist/` after the merge and a yes; `host-provider` to confirm).
 
 ## Tests
 

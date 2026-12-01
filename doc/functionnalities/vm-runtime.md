@@ -13,9 +13,9 @@
 - L69: Dependencies
 - L80: Known problems
 - L95: TODO
-- L104: Tests
-  - L106: Covered
-  - L113: Not covered
+- L108: Tests
+  - L110: Covered
+  - L117: Not covered
 
 <!-- /index -->
 
@@ -98,8 +98,12 @@ bundled); Bun/Node import `dist/node.mjs`. `checkSupport()` must pass
   the reload test (5 plain reloads: no tab crash) and check that a session
   saved before still resumes.
 
-- Server-side sessions under Bun (the same image, the user's disk).
-- Reach the guest's servers from the page (a port proxy over `vm.fetch`).
+- Server-side sessions under Bun (the same image, the user's disk;
+  `createKernel` in Node mode); remote `nix develop` on them.
+- **Port proxy**: reach the guest's servers from the page (over
+  `vm.fetch`/`connect`), shown in a window or an iframe: a site's dev server
+  (website.md), IronClaw's WebUI (agent-ironclaw.md), any guest service's page
+  (window-manager.md).
 
 ## Tests
 

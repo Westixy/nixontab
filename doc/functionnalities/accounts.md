@@ -10,10 +10,10 @@
 - L59: Dependencies
 - L64: Known problems
 - L72: TODO
-- L79: Tests
-  - L81: Covered
-  - L88: Covered (admin)
-  - L92: Not covered
+- L80: Tests
+  - L82: Covered
+  - L89: Covered (admin)
+  - L93: Not covered
 
 <!-- /index -->
 
@@ -73,7 +73,8 @@ data disk and saved session.
 
 - Impersonation: warn the user (a notice at their next visit), or ask their
   consent first (an access request from admin X) — decided as a later TODO.
-- SSO (OIDC), passkey sign-in, password change, sessions list/revoke.
+- SSO (OIDC), passkey sign-in, password change, sessions (devices) list/revoke;
+  their UI goes in Réglages > Moi (ui-user.md).
 - Rate limiting per IP and per username.
 
 ## Tests

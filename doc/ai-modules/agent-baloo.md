@@ -67,8 +67,8 @@ deleting). Answers in the user's language.
 
 ## TODO
 
-- A technical confirmation for sending/publishing (a tool that needs the
-  user's click).
+- A technical confirmation for sending/publishing: see
+  [module-protocol.md](../functionnalities/module-protocol.md#todo).
 - Run it in the VM (or IronClaw) to survive the tab.
 
 ## Tests

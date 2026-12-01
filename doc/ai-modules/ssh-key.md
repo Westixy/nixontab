@@ -13,9 +13,9 @@
 - L40: Dependencies
 - L45: Known problems
 - L49: TODO
-- L53: Tests
-  - L55: Covered
-  - L60: Not covered
+- L54: Tests
+  - L56: Covered
+  - L61: Not covered
 
 <!-- /index -->
 
@@ -48,7 +48,8 @@ WebCrypto Ed25519, non-extractable per session).
 
 ## TODO
 
-- Several keys, a confirmation per signature for unknown hosts.
+- Several keys, a confirmation per signature for unknown hosts: see
+  [ssh-agent.md](../functionnalities/ssh-agent.md#todo).
 
 ## Tests
 
