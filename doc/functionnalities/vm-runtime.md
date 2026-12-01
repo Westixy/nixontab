@@ -9,13 +9,13 @@
 - L30: Technical documentation
   - L32: Loading
   - L39: prepareVm / startVm (vm.ts)
-  - L62: Bun / Node
-- L67: Dependencies
-- L72: Known problems
-- L80: TODO
-- L85: Tests
-  - L87: Covered
-  - L94: Not covered
+  - L64: Bun / Node
+- L69: Dependencies
+- L80: Known problems
+- L95: TODO
+- L104: Tests
+  - L106: Covered
+  - L113: Not covered
 
 <!-- /index -->
 
@@ -53,7 +53,9 @@ bundled); Bun/Node import `dist/node.mjs`. `checkSupport()` must pass
 - vsock ports served by the page: 6420 secrets (guest-secrets.md), 6421 the
   SSH agent (ssh-agent.md).
 - `Vm`: `exec(command)` (bash -c as `user`, stdout+stderr merged, truncated:
-  the agent's tool), `openPty()` (a login shell), `history()/onConsole()`
+  the agent's tool; it sources `/etc/set-environment` first, so commands get
+  the system's `environment.variables` as a login shell would: `llm.internal`
+  for Claude Code, the SSH agent), `openPty()` (a login shell), `history()/onConsole()`
   (hvc0, the boot log), `booted` (kwtty answers), `save()`, `ssh`,
   `persistence`, `resumed`.
 - `AS_USER` / `AS_ROOT`: kwtty's default PATH is FHS (empty on NixOS), so the
@@ -69,7 +71,20 @@ bundled); Bun/Node import `dist/node.mjs`. `checkSupport()` must pass
 - **Guest system** (the image), **Network (WISP)**, **Vault** (prepare),
   **Persistence** (data disk, cmdline), **Suspend and resume**.
 
+- Leaving the page (`pagehide`, not kept in the back/forward cache): the kernel
+  is asked to stop (`kernel.stop()`, not awaited: the page goes away). Left to
+  the browser, the old machine's memory was freed late and a reload starting
+  the next one could crash the tab (out of memory: about one reload in three
+  in headless Chromium; none in 4 when stopped first).
+
 ## Known problems
+
+- **Tab crash on reload** (headless Chromium): about one plain reload in three
+  crashes the tab ("Page crashed"), probably the old machine's memory freed
+  late. Stopping the kernel and waiting before navigating: 0 in 4.
+  `kernel.stop()` on `pagehide`: still 2 in 5; also terminating every worker
+  there: 4 in 6 (worse, reverted). Not seen in the user's browser yet: to retest
+  in a real Chrome; a fix may need unkernel (a synchronous teardown).
 
 - Bun crashes ("pure virtual method called") when one process creates a
   third kernel: `tests/session.mjs` runs under Node.
@@ -78,6 +93,10 @@ bundled); Bun/Node import `dist/node.mjs`. `checkSupport()` must pass
   page's console.
 
 ## TODO
+
+- **Verify the stop on `pagehide`** (written, built, not yet tested): replay
+  the reload test (5 plain reloads: no tab crash) and check that a session
+  saved before still resumes.
 
 - Server-side sessions under Bun (the same image, the user's disk).
 - Reach the guest's servers from the page (a port proxy over `vm.fetch`).

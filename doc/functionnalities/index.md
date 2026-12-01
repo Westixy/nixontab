@@ -15,7 +15,41 @@ scope) have their pages in [doc/ai-modules/](../ai-modules/index.md).
 Status: **working** (implemented and tested), **partial** (works, with gaps
 listed on the page), **planned** (designed, not implemented).
 
-**Big TODO:** a full UI/UX overhaul (settings consolidated, menus and protocol
+**Open work (2026-12-01, stopped mid-way, not committed):**
+
+- Verify the QA fixes in a browser (the test stopped at the reload crash):
+  mailbox id normalised and fields flagged, second-tab banner, `?boot=menu`,
+  empty guests hidden in Admin, wider directive cards, Language icon.
+- Verify the VM stop on `pagehide` (vm-runtime.md) that fixes the tab crash.
+- `tools/i18n-check.mjs` (new): 2 false positives to exclude (the examples in
+  i18n.rs's doc comment); then add it to the checks.
+- Rerun the whole regression suite, then commit (Baloo expanded, Claude Code,
+  IronClaw, QA fixes, admin reserved names, the crash fix).
+- **Rename to Mowgli** (decided 2026-12-01): code, binaries, flake, browser
+  keys and OPFS names (with a migration of existing data), server paths, the
+  guest's commands, the docs; the GitHub repository only when the user says so.
+- UI/UX overhaul step 1: the mock-up to validate with the user (ux-overhaul.md).
+
+**The product's goal** (the user's correction, README.md, 2026-12-01): an
+assistant for **non-technical users** to run their small web servers, their mail
+and their accounting without stress; an **admin preconfigures their account**;
+**Baloo is their accounting secretary, webmaster and security engineer**; the
+interface takes them by the hand. Every choice below defaults to that user.
+
+**Big TODOs** (from the README, with where they land):
+
+| TODO | Lands in |
+|---|---|
+| Pricing | a new page (plans, what costs: LLM usage, storage, servers) |
+| Secure backups | a new page (what: the user's state, projects, vault; where: encrypted to the user's key, off-site) |
+| A deployment system | the projects (module-architecture.md: a `host` provider, publish after a yes) |
+| A server-side scheduler for repetitive actions | a new page (agents' routines, run by the server, results in the Bureau) |
+| The chatbot working with directives and module directives | assistant.md, module-protocol.md (Baloo on the user's own instance still asked to be configured: to investigate) |
+| Secrets as files and environment variables | the `secret-provider` (module-architecture.md) |
+| Reload from the interface without restarting the OS | vm-runtime.md (restart services / apply a new configuration in place) |
+| Snapshots of what matters only: configs, secrets, the current work; not the Nix store nor files outside the workspace | [light-snapshots.md](light-snapshots.md) (design) |
+
+And the full UI/UX overhaul (settings consolidated, menus and protocol
 rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 
 | Functionality | Status | Page | In one line |
@@ -37,6 +71,11 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 | Code interface | working | [ui-code.md](ui-code.md) | The VS Code workbench on the VM: files, terminals, the assistant |
 | Assistant | partial | [assistant.md](assistant.md) | A Rig agent (wasm, in a worker) acting on the VM |
 | Module protocol | partial | [module-protocol.md](module-protocol.md) | Manifests (spec), personalities, directives by scope, `~/.session-config/` |
+| Resource monitor | partial | [resource-monitor.md](resource-monitor.md) | A Monitor window: CPU per vCPU, memory, disk, network, processes, live |
+| Lean and full images | working | [lean-image.md](lean-image.md) | A new user boots a lean NixOS (288 MB: essentials and Nix); modules bring the full one |
+| Window manager | partial | [window-manager.md](window-manager.md) | The page as a desktop: tiling/floating windows (Bureau, Code, Baloo), palette, phones |
+| Light snapshots | planned | [light-snapshots.md](light-snapshots.md) | Config + secret names + current work, on the server: restore anywhere; the memory snapshot stays a local cache |
+| Module architecture | planned | [module-architecture.md](module-architecture.md) | Providers (I/O, MCP: secret, AI, gitforge…) composed by projects with glue directives |
 | UI/UX overhaul | planned | [ux-overhaul.md](ux-overhaul.md) | The big pass to make the PoC usable: one Settings area, onboarding, modules from manifests, real spaces |
 | Gaston parity | partial | [gaston-parity.md](gaston-parity.md) | Gaston's capabilities (mail, git, SSH, Telegram, accounting) mapped to modules |
 | Languages (i18n) | working | [i18n.md](i18n.md) | English and French: menu, Bureau, assistant view, catalogue |

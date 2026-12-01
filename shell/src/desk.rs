@@ -1,11 +1,15 @@
-//! The user interface ("Bureau"): the user's spaces and modules, their
-//! account, and the assistant (Baloo) at hand. The page gives a bridge
+//! The user interface ("Bureau"): home, the user's spaces, and one Réglages
+//! page in four sections (Me: account, language, key, SSH; Machine: size,
+//! what is kept, the interface at startup, for the next start; Assistant:
+//! personality, directives, model; Connections: the modules and GitHub),
+//! with the assistant (Baloo) at hand. The page gives a bridge
 //! (`DeskBridge`, ui/src/desk.ts) for everything outside this component:
 //! the VM, the vault, nixontabd.
 //!
-//! Modules come from a catalogue (ui/public/modules/catalog.json): fields
-//! (saved, no secrets, in the user's module configuration on nixontabd) and
-//! secrets (each saved in the vault, encrypted to the user's key).
+//! Modules ("connections" for the user) come from a catalogue
+//! (ui/public/modules/catalog.json): fields (saved, no secrets, in the user's
+//! module configuration on nixontabd) and secrets (each saved in the vault,
+//! encrypted to the user's key).
 
 use std::rc::Rc;
 
@@ -17,6 +21,7 @@ use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
 use crate::i18n::{Text, tr, trf};
+use crate::machine::{Knob, PRESETS, fmt_cpus, fmt_disk, fmt_memory, preset, preset_name, preset_of};
 
 #[wasm_bindgen]
 extern "C" {
@@ -59,6 +64,17 @@ extern "C" {
     async fn stop_impersonating(this: &DeskBridge) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, js_name = mountAssistant)]
     fn mount_assistant(this: &DeskBridge, el: web_sys::HtmlElement);
+    /// Remember the machine's choice for the next start.
+    #[wasm_bindgen(method, js_name = saveMachine)]
+    fn save_machine(this: &DeskBridge, choice: JsValue);
+    /// Remember it and restart now (the page reloads into it).
+    #[wasm_bindgen(method, catch, js_name = restartMachine)]
+    async fn restart_machine(this: &DeskBridge, choice: JsValue) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, js_name = setStartInterface)]
+    fn set_start_interface(this: &DeskBridge, ui: &str);
+    /// The key's actions (newKey, toServer, keep, unlock, unlockPasskey): the key's new state.
+    #[wasm_bindgen(method, catch, js_name = keyAction)]
+    async fn key_action(this: &DeskBridge, name: &str, arg: JsValue) -> Result<JsValue, JsValue>;
 }
 
 // --- what the page gives ------------------------------------------------------------
@@ -83,6 +99,50 @@ struct FieldDef {
     required: bool,
     #[serde(default)]
     options: Vec<Opt>,
+    /// A regular expression the value must match (the instance id: a-z 0-9 -).
+    #[serde(default)]
+    pattern: Option<String>,
+}
+
+/// An identifier as the vault and the files want it: "Perso É" → "perso-e".
+fn slug(v: &str) -> String {
+    let mut out = String::new();
+    for c in v.chars().flat_map(char::to_lowercase) {
+        let c = match c {
+            'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'ö' | 'õ' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            c if c.is_ascii_lowercase() || c.is_ascii_digit() => c,
+            _ => '-',
+        };
+        if !(c == '-' && (out.is_empty() || out.ends_with('-'))) {
+            out.push(c);
+        }
+    }
+    out.chars().take(32).collect()
+}
+
+/// Why a field's value is not valid, if it is not (empty is the "required" check's job).
+fn field_problem(f: &FieldDef, v: &str) -> Option<String> {
+    let v = v.trim();
+    if v.is_empty() {
+        return None;
+    }
+    let bad = match f.kind.as_str() {
+        "email" => !v.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && !b.ends_with('.')),
+        "url" => !(v.starts_with("https://") || v.starts_with("http://")),
+        _ => f.pattern.as_ref().is_some_and(|p| !js_sys::RegExp::new(p, "").test(v)),
+    };
+    bad.then(|| match f.kind.as_str() {
+        "email" => tr("not an email address").to_string(),
+        "url" => tr("an address starting with https://").to_string(),
+        _ => tr("lowercase letters, digits and -").to_string(),
+    })
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
@@ -117,6 +177,8 @@ struct ModuleDef {
     secrets: Vec<SecretDef>,
 }
 
+const ASSIST_WIDE_KEY: &str = "nixontab.assist.wide";
+
 #[derive(Clone, Deserialize, PartialEq, Default)]
 struct UserInfo {
     #[serde(default)]
@@ -141,6 +203,7 @@ struct UserRow {
     modules: Vec<String>,
 }
 
+/// The running machine.
 #[derive(Clone, Deserialize, PartialEq, Default)]
 struct Machine {
     #[serde(default)]
@@ -153,6 +216,9 @@ struct Machine {
     persistence: String,
     #[serde(default)]
     resumed: bool,
+    /// Why the changes are not kept although they were meant to be.
+    #[serde(rename = "keepBlocked", default)]
+    keep_blocked: Option<String>,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Default)]
@@ -166,18 +232,66 @@ struct Info {
     secrets: Vec<String>,
     #[serde(rename = "sshPublicKey", default)]
     ssh_public_key: Option<String>,
-    #[serde(rename = "githubReady", default)]
-    github_ready: bool,
+    /// Who holds the key, and whether it is here.
+    #[serde(default)]
+    key: KeyInfo,
+    /// The machine's bounds on this device and the choice for the next start.
+    #[serde(default)]
+    next: Option<NextStart>,
+}
+
+/// The user's age key, as the page tells it (each key action gives it again).
+#[derive(Clone, Deserialize, PartialEq, Default)]
+struct KeyInfo {
+    /// "server" or "user": who holds the key.
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    locked: bool,
+    /// Kept on this device behind a passkey.
+    #[serde(default)]
+    kept: bool,
+    #[serde(default)]
+    passkeys: bool,
+    /// A key just made: shown once.
+    #[serde(default)]
+    key: Option<String>,
+}
+
+/// What the next start uses (Réglages › Machine): boot-time settings.
+#[derive(Clone, Deserialize, PartialEq, Default)]
+struct NextStart {
+    cpus: Knob,
+    #[serde(rename = "memoryMiB")]
+    memory_mib: Knob,
+    #[serde(rename = "diskGiB", default)]
+    disk_gib: Option<Knob>,
+    #[serde(default)]
+    keep: bool,
+    /// Why the changes cannot be kept in this browser, if they cannot.
+    #[serde(rename = "keepBlocked", default)]
+    keep_blocked: Option<String>,
+    /// The interface at startup: "user" (the Bureau) or "code".
+    #[serde(default)]
+    ui: String,
 }
 
 #[derive(Clone, PartialEq)]
 enum Page {
     Home,
     Admin,
-    Assistant,
-    Modules,
-    Account,
+    /// Réglages, at `Desk::section`.
+    Settings,
     Space(String),
+}
+
+/// The Réglages page's sections.
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Me,
+    Machine,
+    Assistant,
+    Connections,
 }
 
 #[derive(Clone, Copy)]
@@ -185,17 +299,22 @@ struct Desk {
     bridge: StoredValue<Rc<DeskBridge>, LocalStorage>,
     info: RwSignal<Option<Info>>,
     page: RwSignal<Page>,
-    /// The module open in the Modules page.
+    /// The Réglages section shown.
+    section: RwSignal<Section>,
+    /// The module open in Réglages › Connections.
     open: RwSignal<Option<String>>,
     /// The configuration being edited (saved with tr("Save")).
     config: RwSignal<Value>,
     dirty: RwSignal<bool>,
     toast: RwSignal<Option<(bool, String)>>,
     assist_open: RwSignal<bool>,
+    /// The assistant takes the main area (long conversations); remembered.
+    assist_wide: RwSignal<bool>,
 }
 
 fn err_text(v: JsValue) -> String {
-    js_sys::Reflect::get(&v, &"message".into()).ok().and_then(|m| m.as_string()).or_else(|| v.as_string()).unwrap_or_else(|| tr("failed").into())
+    let msg = js_sys::Reflect::get(&v, &"message".into()).ok().and_then(|m| m.as_string()).or_else(|| v.as_string());
+    msg.map(|m| crate::i18n::tr_msg(&m)).unwrap_or_else(|| crate::i18n::tr("failed").into())
 }
 
 impl Desk {
@@ -246,6 +365,27 @@ impl Desk {
         self.dirty.set(true);
     }
 
+    /// Open Réglages at a section.
+    fn settings(&self, s: Section) {
+        self.section.set(s);
+        self.open.set(None);
+        self.page.set(Page::Settings);
+        self.set_assist_wide(false);
+    }
+
+    /// Open Réglages › Connections at a module.
+    fn connection(&self, id: &str) {
+        self.settings(Section::Connections);
+        self.open.set(Some(id.to_owned()));
+    }
+
+    fn set_assist_wide(&self, on: bool) {
+        self.assist_wide.set(on);
+        if let Some(s) = crate::local_storage() {
+            let _ = s.set_item(ASSIST_WIDE_KEY, if on { "1" } else { "0" });
+        }
+    }
+
     fn enabled(&self, id: &str) -> bool {
         self.module_cfg(id).get("enabled").and_then(Value::as_bool).unwrap_or(false)
     }
@@ -277,6 +417,7 @@ impl Desk {
 
 fn icon(name: &str) -> &'static str {
     match name {
+        "language" => r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5s1.1-6.1 3.5-8.5z"/></svg>"#,
         "home" => r#"<svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg>"#,
         "modules" => r#"<svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/></svg>"#,
         "account" => r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.2-3.6 3.8-5.5 7-5.5s5.8 1.9 7 5.5"/></svg>"#,
@@ -288,6 +429,8 @@ fn icon(name: &str) -> &'static str {
         "key" => r#"<svg viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="m11 11 8.5-8.5M16 6l2.5 2.5M14 8l2 2"/></svg>"#,
         "github" => r#"<svg viewBox="0 0 24 24"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.3 1.3a11.4 11.4 0 0 0-6 0C6.6 2.6 5.6 2.9 5.6 2.9a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.2 9.3c0 4.6 2.8 5.7 5.5 6a3 3 0 0 0-.8 2.3V21"/></svg>"#,
         "machine" => r#"<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M9 19.5h6M12 16v3.5"/></svg>"#,
+        "settings" => r#"<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>"#,
+        "link" => r#"<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>"#,
         _ => r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>"#,
     }
 }
@@ -312,6 +455,19 @@ fn fmt_mem(mib: f64) -> String {
 #[wasm_bindgen]
 pub struct DeskView {
     _handle: leptos::mount::UnmountHandle<leptos::tachys::view::any_view::AnyViewState>,
+    desk: Desk,
+}
+
+impl Section {
+    /// "me", "machine", "assistant", "connections" (anything else: me).
+    fn parse(s: &str) -> Section {
+        match s {
+            "machine" => Section::Machine,
+            "assistant" => Section::Assistant,
+            "connections" => Section::Connections,
+            _ => Section::Me,
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -322,15 +478,33 @@ impl DeskView {
             bridge: StoredValue::new_local(Rc::new(bridge)),
             info: RwSignal::new(None),
             page: RwSignal::new(Page::Home),
+            section: RwSignal::new(Section::Me),
             open: RwSignal::new(None),
             config: RwSignal::new(json!({})),
             dirty: RwSignal::new(false),
             toast: RwSignal::new(None),
             assist_open: RwSignal::new(true),
+            assist_wide: RwSignal::new(crate::local_storage().and_then(|s| s.get_item(ASSIST_WIDE_KEY).ok().flatten()).as_deref() == Some("1")),
         };
         d.reload();
         let handle = mount_to(parent, move || view_desk(d).into_any());
-        DeskView { _handle: handle }
+        DeskView { _handle: handle, desk: d }
+    }
+
+    /// Open Réglages at a section ("me", "machine", "assistant",
+    /// "connections"); with `module`, Connexions at that module (e.g. "mail").
+    #[wasm_bindgen(js_name = showSettings)]
+    pub fn show_settings(&self, section: &str, module: Option<String>) {
+        match module {
+            Some(id) => self.desk.connection(&id),
+            None => self.desk.settings(Section::parse(section)),
+        }
+    }
+
+    /// Back to Accueil.
+    #[wasm_bindgen(js_name = showHome)]
+    pub fn show_home(&self) {
+        self.desk.page.set(Page::Home);
     }
 }
 
@@ -352,7 +526,7 @@ fn view_desk(d: Desk) -> impl IntoView {
         let target = page.clone();
         view! {
             <button type="button" class="nav-item" class:on=move || d.page.get() == target
-                on:click=move |_| { d.page.set(page.clone()); d.open.set(None) }>
+                on:click=move |_| { d.page.set(page.clone()); d.open.set(None); d.set_assist_wide(false) }>
                 {ico(ic)}<span>{label}</span>
             </button>
         }
@@ -376,31 +550,30 @@ fn view_desk(d: Desk) -> impl IntoView {
     };
     let who = move || d.info.with(|i| i.as_ref().and_then(|i| i.user.username.clone()));
     view! {
-        <div class="desk" class:assist-closed=move || !d.assist_open.get()>
+        <div class="desk" class:assist-closed=move || !d.assist_open.get() class:assist-wide=move || d.assist_open.get() && d.assist_wide.get()>
             <aside class="side">
                 <div class="brand">
                     <span class="flake" inner_html=crate::splash::SNOWFLAKE></span>
-                    <b>"nixontab"</b>
+                    <b>"Mowgli"</b>
                 </div>
                 <nav>
                     {nav(Page::Home, tr("Home"), "home")}
-                    {nav(Page::Assistant, crate::i18n::tr(tr("Assistant")), "assistant")}
-                    {nav(Page::Modules, tr("Modules"), "modules")}
-                    {nav(Page::Account, tr("Account"), "account")}
-                    <Show when=move || d.info.with(|i| i.as_ref().is_some_and(|i| i.user.admin))>
-                        {nav(Page::Admin, tr("Admin"), "key")}
-                    </Show>
                     <div class="nav-title">{tr("Spaces")}</div>
                     {move || {
                         let list = spaces();
                         view! { {list} }
                     }}
                     <Show when=move || d.info.with(|i| i.as_ref().is_some_and(|i| !i.catalog.iter().any(|m| m.space.is_some() && d.enabled(&m.id))))>
-                        <p class="nav-empty">{tr("Enable a module to see its spaces.")}</p>
+                        <p class="nav-empty">{tr("Add a connection to see its spaces.")}</p>
+                    </Show>
+                    <div class="nav-gap"></div>
+                    {nav(Page::Settings, tr("Settings"), "settings")}
+                    <Show when=move || d.info.with(|i| i.as_ref().is_some_and(|i| i.user.admin))>
+                        {nav(Page::Admin, tr("Admin"), "key")}
                     </Show>
                 </nav>
                 <div class="side-foot">
-                    <button type="button" class="who" on:click=move |_| d.page.set(Page::Account)>
+                    <button type="button" class="who" on:click=move |_| d.settings(Section::Me)>
                         <span class="avatar">{move || who().and_then(|n| n.chars().next()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into())}</span>
                         <span class="who-text">
                             <b>{move || who().unwrap_or_else(|| tr("Guest").into())}</b>
@@ -412,6 +585,9 @@ fn view_desk(d: Desk) -> impl IntoView {
                 </div>
             </aside>
             <main class="main">
+                {move || d.info.with(|i| i.as_ref().and_then(|i| i.machine.keep_blocked.clone())).map(|why| view! {
+                    <div class="notice-bar">{crate::i18n::tr_msg(&why)}</div>
+                })}
                 {move || d.info.with(|i| i.as_ref().and_then(|i| i.user.impersonated_by.clone())).map(|by| {
                     let who = d.info.with(|i| i.as_ref().and_then(|i| i.user.username.clone())).unwrap_or_else(|| tr("a guest").into());
                     view! {
@@ -428,10 +604,8 @@ fn view_desk(d: Desk) -> impl IntoView {
                     None => view! { <div class="loading"><span class="spinner"></span>{tr("Loading…")}</div> }.into_any(),
                     Some(_) => match d.page.get() {
                         Page::Home => view_home(d).into_any(),
-                        Page::Assistant => view_assistant(d).into_any(),
                         Page::Admin => view_admin(d).into_any(),
-                        Page::Modules => view_modules(d).into_any(),
-                        Page::Account => view_account(d).into_any(),
+                        Page::Settings => view_settings(d).into_any(),
                         Page::Space(s) => view_space(d, s).into_any(),
                     },
                 }}
@@ -439,7 +613,10 @@ fn view_desk(d: Desk) -> impl IntoView {
             <aside class="assist">
                 <header>
                     {ico("assistant")}<b>"Baloo"</b>
-                    <button type="button" class="ghost small" on:click=move |_| d.assist_open.update(|o| *o = !*o)
+                    <button type="button" class="ghost small assist-expand" on:click=move |_| d.set_assist_wide(!d.assist_wide.get_untracked())
+                        title=move || if d.assist_wide.get() { tr("Back to the side panel") } else { tr("Expand the assistant") }>
+                        {move || if d.assist_wide.get() { "⤡" } else { "⤢" }}</button>
+                    <button type="button" class="ghost small" on:click=move |_| { d.assist_open.update(|o| *o = !*o); d.set_assist_wide(false) }
                         title=tr("Show / hide the assistant")>{move || if d.assist_open.get() { "›" } else { "‹" }}</button>
                 </header>
                 <div class="assist-body" node_ref=assist_ref></div>
@@ -459,11 +636,12 @@ fn view_home(d: Desk) -> impl IntoView {
     let todo = enabled.iter().filter(|m| d.status(m) == "todo").count();
     let m = info.machine.clone();
     let has = |n: &str| info.secrets.iter().any(|s| s == n);
-    let steps = vec![
-        (info.user.username.is_some(), tr("Create your account"), tr("to find your session on another device"), Page::Account),
-        (d.enabled("assistant") && has("llm/anthropic"), tr("Wake Baloo up"), tr("enable the assistant and give its key"), Page::Modules),
-        (d.enabled("mail"), tr("Add a mailbox"), tr("Baloo reads and sorts your mail"), Page::Modules),
-        (has("git/github.com") || info.github_ready && false, tr("Connect GitHub"), tr("to publish your sites"), Page::Account),
+    // Each step opens the Réglages section (or the connection) that does it.
+    let steps: Vec<(bool, &'static str, &'static str, Section, Option<&'static str>)> = vec![
+        (info.user.username.is_some(), tr("Create your account"), tr("to find your session on another device"), Section::Me, None),
+        (d.enabled("assistant") && has("llm/anthropic"), tr("Wake Baloo up"), tr("enable the assistant and give its key"), Section::Assistant, None),
+        (d.enabled("mail"), tr("Add a mailbox"), tr("Baloo reads and sorts your mail"), Section::Connections, Some("mail")),
+        (has("git/github.com"), tr("Connect GitHub"), tr("to publish your sites"), Section::Connections, None),
     ];
     let done = steps.iter().filter(|s| s.0).count();
     let total = steps.len();
@@ -474,7 +652,7 @@ fn view_home(d: Desk) -> impl IntoView {
                 <p>{tr("Your NixOS system runs here, in the tab. Baloo is on the right if you need him.")}</p>
             </header>
             <section class="cards three">
-                <div class="card stat">
+                <div class="card stat" on:click=move |_| d.settings(Section::Machine)>
                     {ico("machine")}
                     <div>
                         <small>{tr("Machine")}</small>
@@ -486,10 +664,10 @@ fn view_home(d: Desk) -> impl IntoView {
                         }}</span>
                     </div>
                 </div>
-                <div class="card stat" on:click=move |_| d.page.set(Page::Modules)>
-                    {ico("modules")}
+                <div class="card stat" on:click=move |_| d.settings(Section::Connections)>
+                    {ico("link")}
                     <div>
-                        <small>{tr("Modules")}</small>
+                        <small>{tr("Connections")}</small>
                         <b>{match enabled.len() { 0 => tr("None active").to_string(), 1 => tr("1 active").to_string(), n => trf("{0} active", &[&n]) }}</b>
                         <span class:warn={todo > 0}>{match (enabled.len(), todo) {
                             (0, _) => tr("choose what your machine does").to_string(),
@@ -498,7 +676,7 @@ fn view_home(d: Desk) -> impl IntoView {
                         }}</span>
                     </div>
                 </div>
-                <div class="card stat" on:click=move |_| d.page.set(Page::Account)>
+                <div class="card stat" on:click=move |_| d.settings(Section::Me)>
                     {ico("key")}
                     <div>
                         <small>{tr("Secrets")}</small>
@@ -515,9 +693,9 @@ fn view_home(d: Desk) -> impl IntoView {
                         <small>{format!("{done}/{total}")}</small>
                     </header>
                     <ol>
-                        {steps.clone().into_iter().map(|(ok, title, sub, page)| view! {
+                        {steps.clone().into_iter().map(|(ok, title, sub, section, module)| view! {
                             <li class:done=ok>
-                                <button type="button" on:click=move |_| d.page.set(page.clone())>
+                                <button type="button" on:click=move |_| match module { Some(id) => d.connection(id), None => d.settings(section) }>
                                     <span class="check"></span>
                                     <span class="txt"><b>{title}</b><small>{sub}</small></span>
                                     <span class="go">"›"</span>
@@ -536,7 +714,7 @@ fn view_home(d: Desk) -> impl IntoView {
                         let id = m.id.clone();
                         view! {
                             <button type="button" class="card space" class:off=!on on:click=move |_| {
-                                if on { d.page.set(Page::Space(space.clone())) } else { d.page.set(Page::Modules); d.open.set(Some(id.clone())) }
+                                if on { d.page.set(Page::Space(space.clone())) } else { d.connection(&id) }
                             }>
                                 <span class=format!("badge-ico {}", m.icon) inner_html=icon(&m.icon)></span>
                                 <b>{m.name.get()}</b>
@@ -551,7 +729,436 @@ fn view_home(d: Desk) -> impl IntoView {
     }
 }
 
-// --- modules -------------------------------------------------------------------------
+// --- Réglages ------------------------------------------------------------------------
+
+fn view_settings(d: Desk) -> impl IntoView {
+    let tabs = [
+        (Section::Me, tr("Me"), tr("account, language, security"), "account"),
+        (Section::Machine, tr("Machine"), tr("size, what is kept"), "machine"),
+        (Section::Assistant, tr("Assistant"), tr("personality, rules, model"), "assistant"),
+        (Section::Connections, tr("Connections"), tr("mail, git, accounting…"), "link"),
+    ];
+    view! {
+        <div class="page settings-page">
+            <header class="page-head"><div>
+                <h1>{tr("Settings")}</h1>
+                <p>{tr("Everything about you, your machine and Baloo, in one place.")}</p>
+            </div></header>
+            <div class="settings-layout">
+                <nav class="settings-tabs" role="tablist" aria-label=tr("Settings")>
+                    {tabs.into_iter().map(|(s, name, hint, ic)| view! {
+                        <button type="button" role="tab" class="settings-tab" class:on=move || d.section.get() == s
+                            aria-selected=move || (d.section.get() == s).to_string()
+                            on:click=move |_| { d.section.set(s); d.open.set(None) }>
+                            {ico(ic)}<span class="tab-txt"><b>{name}</b><small>{hint}</small></span>
+                        </button>
+                    }).collect_view()}
+                </nav>
+                <div class="settings-body" role="tabpanel">
+                    {move || match d.section.get() {
+                        Section::Me => view_me(d).into_any(),
+                        Section::Machine => view_machine(d).into_any(),
+                        Section::Assistant => view_assistant(d).into_any(),
+                        Section::Connections => view_connections(d).into_any(),
+                    }}
+                </div>
+            </div>
+        </div>
+    }
+}
+
+/// "Save" for the module configuration (Connections, and the Assistant's model).
+fn save_button(d: Desk) -> impl IntoView {
+    let save = move |_| {
+        let cfg = d.config.get_untracked();
+        let bridge = d.bridge.get_value();
+        spawn_local(async move {
+            let params = serde_wasm_bindgen::to_value(&cfg).unwrap_or(JsValue::NULL);
+            let params = js_sys::JSON::parse(&cfg.to_string()).unwrap_or(params);
+            match bridge.save_modules(params).await {
+                Ok(_) => {
+                    d.dirty.set(false);
+                    d.notify(true, tr("Saved"));
+                    d.reload();
+                }
+                Err(e) => d.notify(false, err_text(e)),
+            }
+        });
+    };
+    view! {
+        <button type="button" class="primary" disabled=move || !d.dirty.get() on:click=save>
+            {move || if d.dirty.get() { tr("Save") } else { tr("Saved") }}
+        </button>
+    }
+}
+
+// --- Réglages › Me -------------------------------------------------------------------
+
+fn view_me(d: Desk) -> impl IntoView {
+    let info = d.info.get_untracked().unwrap_or_default();
+    let username = RwSignal::new(String::new());
+    let password = RwSignal::new(String::new());
+    let tab = RwSignal::new("register");
+    let busy = RwSignal::new(false);
+    let submit = move || {
+        let (u, p) = (username.get_untracked(), password.get_untracked());
+        let bridge = d.bridge.get_value();
+        let which = tab.get_untracked();
+        busy.set(true);
+        spawn_local(async move {
+            let r = if which == "register" { bridge.register(&u, &p).await } else { bridge.login(&u, &p).await };
+            busy.set(false);
+            match r {
+                Ok(_) => {
+                    password.set(String::new());
+                    d.notify(true, if which == "register" { tr("Account created") } else { tr("Connected") });
+                    d.reload();
+                }
+                Err(e) => d.notify(false, err_text(e)),
+            }
+        });
+    };
+    let submit2 = submit.clone();
+    let logout = move |_| {
+        let bridge = d.bridge.get_value();
+        spawn_local(async move {
+            if let Err(e) = bridge.logout().await {
+                d.notify(false, err_text(e));
+            }
+        });
+    };
+    let ssh = info.ssh_public_key.clone();
+    let ssh2 = ssh.clone();
+    view! {
+        <div class="cards two">
+            <section class="card">
+                <h2>{ico("account")}{tr("Account")}</h2>
+                {match info.user.username.clone() {
+                    Some(name) => view! {
+                        <p class="big">{tr("Signed in as ")}<b>{name}</b></p>
+                        <p class="help">{tr("Your modules and your vault follow you on your other devices.")}</p>
+                        <button type="button" class="ghost" on:click=logout>{tr("Sign out of this browser")}</button>
+                    }.into_any(),
+                    None => view! {
+                        <p class="help">{tr("You are a guest: everything is bound to this browser. Create an account to find it elsewhere, or sign in to yours.")}</p>
+                        <div class="tabs">
+                            <button type="button" class:on=move || tab.get() == "register" on:click=move |_| tab.set("register")>{tr("Create an account")}</button>
+                            <button type="button" class:on=move || tab.get() == "login" on:click=move |_| tab.set("login")>{tr("Sign in")}</button>
+                        </div>
+                        <div class="form">
+                            <div class="field"><label>{tr("Username")}</label>
+                                <input type="text" autocomplete="username" spellcheck="false" placeholder="a-z, 0-9, . _ -"
+                                    prop:value=move || username.get() on:input=move |e| username.set(event_target_value(&e).to_lowercase())/></div>
+                            <div class="field"><label>{tr("Password")}</label>
+                                <input type="password" autocomplete=move || if tab.get() == "register" { "new-password" } else { "current-password" }
+                                    placeholder=move || if tab.get() == "register" { tr("at least 10 characters") } else { "" }
+                                    prop:value=move || password.get() on:input=move |e| password.set(event_target_value(&e))
+                                    on:keydown=move |e| if e.key() == "Enter" { submit2() }/></div>
+                            <button type="button" class="primary" disabled=move || busy.get() on:click=move |_| submit()>
+                                {move || if tab.get() == "register" { tr("Create my account") } else { tr("Sign me in") }}
+                            </button>
+                            <Show when=move || tab.get() == "login">
+                                <p class="help">{tr("Signing in reloads the page onto your machine (your disk and your session).")}</p>
+                            </Show>
+                        </div>
+                    }.into_any(),
+                }}
+            </section>
+            <section class="card">
+                <h2>{ico("language")}{tr("Language")}</h2>
+                <div class="tabs">
+                    <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::Fr}
+                        on:click=move |_| d.bridge.get_value().set_language("fr")>{tr("Français")}</button>
+                    <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::En}
+                        on:click=move |_| d.bridge.get_value().set_language("en")>{tr("English")}</button>
+                </div>
+                <p class="help">{tr("Changing it reloads the page (your session resumes).")}</p>
+            </section>
+            {view_security(d, info.key.clone(), info.secrets.len())}
+            <section class="card">
+                <h2>{ico("key")}{tr("SSH key")}</h2>
+                <p class="help">{tr("Your machine uses it for git and SSH; the private key stays in this page, never in the machine. Add the public key at your host or on GitHub.")}</p>
+                {match ssh {
+                    Some(k) => view! {
+                        <pre class="mono">{k}</pre>
+                        <button type="button" class="ghost" on:click=move |_| { if let Some(k) = &ssh2 { d.bridge.get_value().copy(k); d.notify(true, tr("Copied")); } }>{tr("Copy")}</button>
+                    }.into_any(),
+                    None => view! { <p class="help">{tr("Available once your vault is unlocked.")}</p> }.into_any(),
+                }}
+            </section>
+        </div>
+    }
+}
+
+/// Who holds the key (the server, or the user), and the actions the boot menu's Key section has.
+fn view_security(d: Desk, k: KeyInfo, secrets: usize) -> impl IntoView {
+    let key = RwSignal::new(k);
+    let shown = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    let confirm = RwSignal::new(false);
+    let text = RwSignal::new(String::new());
+    let act = move |name: &'static str, arg: JsValue| {
+        let bridge = d.bridge.get_value();
+        busy.set(true);
+        confirm.set(false);
+        spawn_local(async move {
+            let r = bridge.key_action(name, arg).await;
+            busy.set(false);
+            match r.map(serde_wasm_bindgen::from_value::<KeyInfo>) {
+                Ok(Ok(k)) => {
+                    match k.key.clone() {
+                        // A new key: shown once; the page refreshes when it is saved.
+                        Some(new) => shown.set(Some(new)),
+                        None => {
+                            text.set(String::new());
+                            d.notify(true, tr("Done"));
+                            d.reload();
+                        }
+                    }
+                    key.set(k);
+                }
+                Ok(Err(e)) => d.notify(false, e.to_string()),
+                Err(e) => d.notify(false, err_text(e)),
+            }
+        });
+    };
+    view! {
+        <section class="card security">
+            <h2>{ico("key")}{tr("Security")}</h2>
+            {move || if key.with(|k| k.mode == "user") {
+                view! {
+                    <p class="big">{tr("Your key is held by you")}</p>
+                    <p class="help">{tr("Nobody else can read your secrets. On a new device you will give it again (or use your passkey).")}</p>
+                }.into_any()
+            } else {
+                view! {
+                    <p class="big">{tr("Your key is kept by the server")}</p>
+                    <p class="help">{tr("Your secrets are encrypted with your key, kept by the server. You can hold it yourself: then nobody else can read them, but you will give it on each new device.")}</p>
+                }.into_any()
+            }}
+            <Show when=move || key.with(|k| k.locked)>
+                <p class="help">{tr("Your key is not here: give it to read your secrets.")}</p>
+                <div class="secret-row">
+                    <input type="password" autocomplete="off" spellcheck="false" placeholder="AGE-SECRET-KEY-1…"
+                        prop:value=move || text.get() on:input=move |e| text.set(event_target_value(&e))/>
+                    <button type="button" class="ghost" disabled=move || busy.get()
+                        on:click=move |_| act("unlock", JsValue::from_str(&text.get_untracked()))>{tr("Unlock")}</button>
+                    <button type="button" class="ghost" hidden=move || key.with(|k| !k.kept) disabled=move || busy.get()
+                        on:click=move |_| act("unlockPasskey", JsValue::UNDEFINED)>{tr("Passkey")}</button>
+                </div>
+            </Show>
+            <Show when=move || shown.get().is_some()>
+                <div class="keybox">
+                    <p><b>{tr("Your new key. Save it now: it is not shown again, and nobody can recover it.")}</b></p>
+                    <pre class="mono">{move || shown.get().unwrap_or_default()}</pre>
+                    <div class="row-actions">
+                        <a class="ghost" download="mowgli-age-key.txt"
+                            href=move || format!("data:text/plain;charset=utf-8,{}%0A", shown.get().unwrap_or_default())>{tr("Download")}</a>
+                        <button type="button" class="primary" on:click=move |_| { shown.set(None); d.reload() }>{tr("I saved it")}</button>
+                    </div>
+                </div>
+            </Show>
+            <Show when=move || confirm.get()>
+                <div class="confirm">
+                    <p>{tr("Move to a new key that only you will hold? Your secrets are encrypted again to it, and the server forgets the old one. Without this key, nobody can read them, you included.")}</p>
+                    <div class="row-actions">
+                        <button type="button" class="primary" disabled=move || busy.get() on:click=move |_| act("newKey", JsValue::UNDEFINED)>{tr("Make my key")}</button>
+                        <button type="button" class="ghost" on:click=move |_| confirm.set(false)>{tr("Cancel")}</button>
+                    </div>
+                </div>
+            </Show>
+            <div class="row-actions">
+                <Show when=move || key.with(|k| k.mode != "user") && !confirm.get() && shown.get().is_none()>
+                    <button type="button" class="ghost" on:click=move |_| confirm.set(true)>{tr("Hold my key myself")}</button>
+                </Show>
+                <Show when=move || key.with(|k| k.mode == "user") && shown.get().is_none()>
+                    <button type="button" class="ghost" disabled=move || busy.get() || key.with(|k| k.locked)
+                        on:click=move |_| act("toServer", JsValue::UNDEFINED)>{tr("Give my key back to the server")}</button>
+                </Show>
+            </div>
+            <Show when=move || key.with(|k| k.mode == "user")>
+                <label class="check" class:fixed=move || key.with(|k| !k.passkeys || k.locked)>
+                    <input type="checkbox" prop:checked=move || key.with(|k| k.kept)
+                        disabled=move || busy.get() || key.with(|k| !k.passkeys || k.locked)
+                        on:change=move |e| act("keep", JsValue::from_bool(event_target_checked(&e)))/>
+                    {tr("Remember it on this device (passkey)")}
+                </label>
+            </Show>
+            <p class="kv"><span>{tr("Secrets")}</span><b>{secrets}</b></p>
+        </section>
+    }
+}
+
+// --- Réglages › Machine --------------------------------------------------------------
+
+/// Boot-time settings: they apply at the next start; "Restart to apply" does it now.
+fn view_machine(d: Desk) -> AnyView {
+    let info = d.info.get_untracked().unwrap_or_default();
+    let Some(next) = info.next.clone() else {
+        return view! { <p class="help">{tr("The machine's settings are not available here.")}</p> }.into_any();
+    };
+    let run = info.machine.clone();
+    let (kc, km) = (next.cpus.clone(), next.memory_mib.clone());
+    let cpus = RwSignal::new(next.cpus.value);
+    let mem = RwSignal::new(next.memory_mib.value);
+    let has_disk = next.disk_gib.is_some();
+    let disk = RwSignal::new(next.disk_gib.as_ref().map(|k| k.value).unwrap_or(0.0));
+    let can_keep = next.keep_blocked.is_none();
+    let keep = RwSignal::new(next.keep && can_keep);
+    let reset = RwSignal::new(false);
+    let confirm_erase = RwSignal::new(false);
+    let advanced = RwSignal::new(preset_of(next.cpus.value, next.memory_mib.value, &kc, &km).is_none());
+    let ui = RwSignal::new(if next.ui == "code" { "code" } else { "user" });
+    let busy = RwSignal::new(false);
+
+    // What is saved for the next start, and what runs now.
+    let saved = (next.cpus.value, next.memory_mib.value, has_disk.then_some(next.disk_gib.as_ref().map(|k| k.value).unwrap_or(0.0)), next.keep && can_keep);
+    let current = move || (cpus.get(), mem.get(), has_disk.then(|| disk.get()), keep.get());
+    let unsaved = move || current() != saved;
+    let (rc, rm, rd) = (run.cpus, run.memory_mib, run.disk_gib);
+    let running_keep = run.persistence == "opfs" || run.keep_blocked.is_some();
+    let differs = move || {
+        let (c, m, dg, k) = current();
+        c != rc || m != rm || k != running_keep || (k && dg.is_some() && rd.is_some() && dg != rd) || reset.get()
+    };
+    let choice = move || {
+        let k = keep.get_untracked();
+        to_js(&json!({
+            "cpus": cpus.get_untracked(),
+            "memoryMiB": mem.get_untracked(),
+            "diskGiB": if has_disk { json!(disk.get_untracked()) } else { Value::Null },
+            "keep": k,
+            "reset": k && reset.get_untracked(),
+        }))
+    };
+    let save = move |_| {
+        d.bridge.get_value().save_machine(choice());
+        d.notify(true, tr("Saved for the next start"));
+        d.reload();
+    };
+    let restart = move |_| {
+        let bridge = d.bridge.get_value();
+        let c = choice();
+        busy.set(true);
+        spawn_local(async move {
+            if let Err(e) = bridge.restart_machine(c).await {
+                busy.set(false);
+                d.notify(false, err_text(e));
+            }
+        });
+    };
+    let set_ui = move |v: &'static str| {
+        ui.set(v);
+        d.bridge.get_value().set_start_interface(v);
+        d.notify(true, tr("Saved for the next start"));
+    };
+    let slider = move |name: &'static str, k: Knob, v: RwSignal<f64>, fmt: fn(f64) -> String| {
+        let fixed = k.min >= k.max;
+        view! {
+            <label class="knob" class:fixed=fixed>
+                <span class="name">{name}</span>
+                <input type="range" min=k.min max=k.max step=k.step disabled=fixed
+                    prop:value=move || v.get().to_string()
+                    on:input=move |e| { if let Ok(x) = event_target_value(&e).parse() { v.set(x) } }/>
+                <output>{move || fmt(v.get())}</output>
+                <small>{k.note.clone()}</small>
+            </label>
+        }
+    };
+    let disk_knob = next.disk_gib.clone();
+    view! {
+        <div class="section-body machine-page">
+            <p class="section-intro">{tr("How big your machine is and what it keeps. These settings are read when the machine starts: they apply at the next start, or now if you restart it.")}</p>
+            <section class="card">
+                <h2>{tr("Size")}</h2>
+                <div class="choices three">
+                    {PRESETS.into_iter().map(|id| {
+                        let (c, m) = preset(id, &kc, &km);
+                        let (kc2, km2) = (kc.clone(), km.clone());
+                        view! {
+                            <button type="button" class="choice" class:on=move || preset_of(cpus.get(), mem.get(), &kc2, &km2) == Some(id)
+                                on:click=move |_| { cpus.set(c); mem.set(m) }>
+                                <b>{preset_name(id)}</b>
+                                <small>{format!("{} · {}", fmt_cpus(c), fmt_memory(m))}</small>
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+                <button type="button" class="link" aria-expanded=move || advanced.get().to_string()
+                    on:click=move |_| advanced.update(|a| *a = !*a)>
+                    {move || if advanced.get() { tr("Hide the details") } else { tr("Advanced: CPUs, memory and disk in detail") }}
+                </button>
+                <Show when=move || advanced.get()>
+                    <div class="knobs">
+                        {slider(tr("CPUs"), kc.clone(), cpus, fmt_cpus)}
+                        {slider(tr("Memory"), km.clone(), mem, fmt_memory)}
+                        {disk_knob.clone().map(|k| view! {
+                            <Show when=move || keep.get()>{slider(tr("Disk"), k.clone(), disk, fmt_disk)}</Show>
+                        })}
+                    </div>
+                </Show>
+            </section>
+            <section class="card">
+                <h2>{tr("What is kept")}</h2>
+                <div class="choices two">
+                    <button type="button" class="choice" class:on=move || keep.get() disabled=!can_keep on:click=move |_| keep.set(true)>
+                        <b>{tr("Keep my changes")}</b>
+                        <small>{tr("Files, settings and programs you add stay from one session to the next.")}</small>
+                    </button>
+                    <button type="button" class="choice" class:on=move || !keep.get() on:click=move |_| { keep.set(false); reset.set(false); confirm_erase.set(false) }>
+                        <b>{tr("Throwaway session")}</b>
+                        <small>{tr("Starts from scratch every time; nothing is kept.")}</small>
+                    </button>
+                </div>
+                {next.keep_blocked.clone().map(|why| view! { <p class="help warn">{crate::i18n::tr_msg(&why)}</p> })}
+                <Show when=move || keep.get() && !reset.get() && !confirm_erase.get()>
+                    <button type="button" class="link danger" on:click=move |_| confirm_erase.set(true)>{tr("Erase my changes…")}</button>
+                </Show>
+                <Show when=move || confirm_erase.get()>
+                    <div class="confirm">
+                        <p>{tr("Everything you changed in the machine (files, programs, settings) is erased at the next start: it starts again as new. Your account, your secrets and your connections stay.")}</p>
+                        <div class="row-actions">
+                            <button type="button" class="primary danger" on:click=move |_| { reset.set(true); confirm_erase.set(false) }>{tr("Erase at the next start")}</button>
+                            <button type="button" class="ghost" on:click=move |_| confirm_erase.set(false)>{tr("Cancel")}</button>
+                        </div>
+                    </div>
+                </Show>
+                <Show when=move || reset.get()>
+                    <p class="erase-on">{tr("Your changes will be erased at the next start.")}" "
+                        <button type="button" class="link" on:click=move |_| reset.set(false)>{tr("Cancel")}</button></p>
+                </Show>
+            </section>
+            <section class="card">
+                <h2>{tr("At startup")}</h2>
+                <div class="choices two">
+                    <button type="button" class="choice" class:on=move || ui.get() == "user" on:click=move |_| set_ui("user")>
+                        <b>{tr("Open the Wizard")}</b><small>{tr("your spaces, your settings and Baloo")}</small>
+                    </button>
+                    <button type="button" class="choice" class:on=move || ui.get() == "code" on:click=move |_| set_ui("code")>
+                        <b>{tr("Open the code mode")}</b><small>{tr("terminals, files, editor (VS Code)")}</small>
+                    </button>
+                </div>
+            </section>
+            <Show when=move || differs() || unsaved()>
+                <div class="apply-bar" role="status">
+                    <p>
+                        <b>{move || if unsaved() { tr("Not applied yet.") } else { tr("Saved for the next start.") }}</b>" "
+                        {tr("Size and what is kept apply when the machine starts. Restarting keeps your files; the programs running in the machine start again.")}
+                    </p>
+                    <div class="row-actions">
+                        <button type="button" class="ghost" disabled=move || !unsaved() || busy.get() on:click=save>{tr("Keep for the next start")}</button>
+                        <button type="button" class="primary" disabled=move || busy.get() on:click=restart>
+                            {move || if busy.get() { tr("Restarting…") } else { tr("Restart to apply") }}
+                        </button>
+                    </div>
+                </div>
+            </Show>
+        </div>
+    }
+    .into_any()
+}
+
+// --- Réglages › Connections (the modules) ---------------------------------------------
 
 fn status_chip(st: &'static str) -> impl IntoView {
     let (cls, txt) = match st {
@@ -562,35 +1169,16 @@ fn status_chip(st: &'static str) -> impl IntoView {
     view! { <span class=cls>{txt}</span> }
 }
 
-fn view_modules(d: Desk) -> impl IntoView {
-    let catalog = d.info.with_untracked(|i| i.as_ref().map(|i| i.catalog.clone()).unwrap_or_default());
+fn view_connections(d: Desk) -> impl IntoView {
+    // The assistant's module (its model and key) is in the Assistant section.
+    let catalog: Vec<ModuleDef> = d.info.with_untracked(|i| i.as_ref().map(|i| i.catalog.clone()).unwrap_or_default())
+        .into_iter().filter(|m| m.id != "assistant").collect();
     let cards = catalog.clone();
-    let save = move |_| {
-        let cfg = d.config.get_untracked();
-        let bridge = d.bridge.get_value();
-        spawn_local(async move {
-            let params = serde_wasm_bindgen::to_value(&cfg).unwrap_or(JsValue::NULL);
-            let params = js_sys::JSON::parse(&cfg.to_string()).unwrap_or(params);
-            match bridge.save_modules(params).await {
-                Ok(_) => {
-                    d.dirty.set(false);
-                    d.notify(true, tr("Modules saved"));
-                    d.reload();
-                }
-                Err(e) => d.notify(false, err_text(e)),
-            }
-        });
-    };
     view! {
-        <div class="page modules">
-            <header class="page-head">
-                <div>
-                    <h1>{tr("Modules")}</h1>
-                    <p>{tr("Choose what your machine can do. Settings are kept with your account; passwords and keys go to your encrypted vault, never into the configuration.")}</p>
-                </div>
-                <button type="button" class="primary" disabled=move || !d.dirty.get() on:click=save>
-                    {move || if d.dirty.get() { tr("Save") } else { tr("Saved") }}
-                </button>
+        <div class="section-body modules">
+            <header class="section-head">
+                <p class="section-intro">{tr("What your machine uses to talk to the world: your mail, your accounting, your sites, GitHub. Settings are kept with your account; passwords and keys go to your encrypted vault, never into the settings.")}</p>
+                {save_button(d)}
             </header>
             <div class="modules-layout" class:detail=move || d.open.get().is_some()>
                 <div class="cards modules-grid">
@@ -610,9 +1198,58 @@ fn view_modules(d: Desk) -> impl IntoView {
                         }
                     }).collect_view()}
                 </div>
-                {move || d.open.get().and_then(|id| catalog.iter().find(|m| m.id == id).cloned()).map(|m| view_module(d, m))}
+                {move || d.open.get().and_then(|id| catalog.iter().find(|m| m.id == id).cloned()).map(|m| view_module(d, m, true))}
             </div>
+            {view_github(d)}
         </div>
+    }
+}
+
+fn view_github(d: Desk) -> impl IntoView {
+    let github = d.secrets().iter().any(|s| s == "git/github.com");
+    let gh_code = RwSignal::new(None::<(String, String)>);
+    let gh_busy = RwSignal::new(false);
+    let connect_github = move |_| {
+        let bridge = d.bridge.get_value();
+        gh_busy.set(true);
+        spawn_local(async move {
+            match bridge.github_start().await {
+                Ok(v) => {
+                    let code = js_sys::Reflect::get(&v, &"code".into()).ok().and_then(|x| x.as_string()).unwrap_or_default();
+                    let url = js_sys::Reflect::get(&v, &"url".into()).ok().and_then(|x| x.as_string()).unwrap_or_default();
+                    gh_code.set(Some((code, url)));
+                    let r = bridge.github_wait().await;
+                    gh_busy.set(false);
+                    gh_code.set(None);
+                    match r {
+                        Ok(_) => { d.notify(true, tr("GitHub is connected")); d.reload(); }
+                        Err(e) => d.notify(false, err_text(e)),
+                    }
+                }
+                Err(e) => { gh_busy.set(false); d.notify(false, err_text(e)) }
+            }
+        });
+    };
+    view! {
+        <section class="card github">
+            <h2>{ico("github")}"GitHub"{github.then(|| view! { <span class="chip ok">{tr("Connected")}</span> })}</h2>
+            {if github {
+                view! { <p class="help">{tr("git on github.com uses your token, through the vault.")}</p> }.into_any()
+            } else {
+                view! {
+                    <p class="help">{tr("To clone and publish your sites. You confirm on github.com with a code; the token goes to your vault.")}</p>
+                    {move || gh_code.get().map(|(code, url)| view! {
+                        <div class="device-code">
+                            <small>{tr("Type this code at")}</small>
+                            <a href=url.clone() target="_blank" rel="noopener">{url.clone()}</a>
+                            <b class="code">{code}</b>
+                            <span class="wait"><span class="spinner"></span>{tr("Waiting for GitHub…")}</span>
+                        </div>
+                    })}
+                    <button type="button" class="primary" disabled=move || gh_busy.get() on:click=connect_github>{tr("Connect GitHub")}</button>
+                }.into_any()
+            }}
+        </section>
     }
 }
 
@@ -632,9 +1269,21 @@ fn input_for(f: &FieldDef, value: String, on_input: impl Fn(String) + 'static + 
         }
         kind => {
             let t = match kind { "email" => "email", "url" => "url", _ => "text" };
+            // An identifier (the instance's short name) is normalised as it is typed.
+            let is_id = f.key == "id";
+            let shown = RwSignal::new(value);
+            let problem = { let f = f.clone(); move || field_problem(&f, &shown.get()) };
+            let problem2 = problem.clone();
             view! {
-                <input type=t prop:value=value placeholder=f.placeholder.get()
-                    spellcheck="false" on:input=move |e| on_input(event_target_value(&e))/>
+                <input type=t prop:value=move || shown.get() placeholder=f.placeholder.get()
+                    class:invalid=move || problem().is_some()
+                    spellcheck="false" on:input=move |e| {
+                        let v = event_target_value(&e);
+                        let v = if is_id { slug(&v) } else { v };
+                        shown.set(v.clone());
+                        on_input(v)
+                    }/>
+                {move || problem2().map(|p| view! { <small class="field-problem">{p}</small> })}
             }
             .into_any()
         }
@@ -685,7 +1334,8 @@ fn view_secret(d: Desk, s: SecretDef, name: String) -> impl IntoView {
     }
 }
 
-fn view_module(d: Desk, m: ModuleDef) -> impl IntoView {
+/// A module's detail: its switch, its fields (or instances) and its secrets.
+fn view_module(d: Desk, m: ModuleDef, closable: bool) -> impl IntoView {
     let id = m.id.clone();
     let enabled = {
         let id = id.clone();
@@ -735,7 +1385,7 @@ fn view_module(d: Desk, m: ModuleDef) -> impl IntoView {
                     <input type="checkbox" prop:checked=enabled.clone() on:change=toggle/>
                     <span></span>
                 </label>
-                <button type="button" class="ghost small close" on:click=move |_| d.open.set(None)>"✕"</button>
+                {closable.then(|| view! { <button type="button" class="ghost small close" on:click=move |_| d.open.set(None)>"✕"</button> })}
             </header>
             <div class="detail-body" class:muted=move || !enabled()>{body}</div>
         </section>
@@ -810,164 +1460,13 @@ fn view_instances(d: Desk, m: ModuleDef, inst: InstancesDef) -> impl IntoView {
     }
 }
 
-// --- account -------------------------------------------------------------------------
-
-fn view_account(d: Desk) -> impl IntoView {
-    let info = d.info.get_untracked().unwrap_or_default();
-    let username = RwSignal::new(String::new());
-    let password = RwSignal::new(String::new());
-    let tab = RwSignal::new("register");
-    let busy = RwSignal::new(false);
-    let submit = move || {
-        let (u, p) = (username.get_untracked(), password.get_untracked());
-        let bridge = d.bridge.get_value();
-        let which = tab.get_untracked();
-        busy.set(true);
-        spawn_local(async move {
-            let r = if which == "register" { bridge.register(&u, &p).await } else { bridge.login(&u, &p).await };
-            busy.set(false);
-            match r {
-                Ok(_) => {
-                    password.set(String::new());
-                    d.notify(true, if which == "register" { tr("Account created") } else { tr("Connected") });
-                    d.reload();
-                }
-                Err(e) => d.notify(false, err_text(e)),
-            }
-        });
-    };
-    let submit2 = submit.clone();
-    let logout = move |_| {
-        let bridge = d.bridge.get_value();
-        spawn_local(async move {
-            if let Err(e) = bridge.logout().await {
-                d.notify(false, err_text(e));
-            }
-        });
-    };
-    let gh_code = RwSignal::new(None::<(String, String)>);
-    let gh_busy = RwSignal::new(false);
-    let connect_github = move |_| {
-        let bridge = d.bridge.get_value();
-        gh_busy.set(true);
-        spawn_local(async move {
-            match bridge.github_start().await {
-                Ok(v) => {
-                    let code = js_sys::Reflect::get(&v, &"code".into()).ok().and_then(|x| x.as_string()).unwrap_or_default();
-                    let url = js_sys::Reflect::get(&v, &"url".into()).ok().and_then(|x| x.as_string()).unwrap_or_default();
-                    gh_code.set(Some((code, url)));
-                    let r = bridge.github_wait().await;
-                    gh_busy.set(false);
-                    gh_code.set(None);
-                    match r {
-                        Ok(_) => { d.notify(true, tr("GitHub is connected")); d.reload(); }
-                        Err(e) => d.notify(false, err_text(e)),
-                    }
-                }
-                Err(e) => { gh_busy.set(false); d.notify(false, err_text(e)) }
-            }
-        });
-    };
-    let ssh = info.ssh_public_key.clone();
-    let ssh2 = ssh.clone();
-    let github = info.secrets.iter().any(|s| s == "git/github.com");
-    view! {
-        <div class="page account">
-            <header class="page-head"><div><h1>{tr("Account")}</h1><p>{tr("Your identity, your keys and your connections.")}</p></div></header>
-            <div class="cards two">
-                <section class="card">
-                    <h2>{ico("account")}{tr("Identity")}</h2>
-                    {match info.user.username.clone() {
-                        Some(name) => view! {
-                            <p class="big">{tr("Signed in as ")}<b>{name}</b></p>
-                            <p class="help">{tr("Your modules and your vault follow you on your other devices.")}</p>
-                            <button type="button" class="ghost" on:click=logout>{tr("Sign out of this browser")}</button>
-                        }.into_any(),
-                        None => view! {
-                            <p class="help">{tr("You are a guest: everything is bound to this browser. Create an account to find it elsewhere, or sign in to yours.")}</p>
-                            <div class="tabs">
-                                <button type="button" class:on=move || tab.get() == "register" on:click=move |_| tab.set("register")>{tr("Create an account")}</button>
-                                <button type="button" class:on=move || tab.get() == "login" on:click=move |_| tab.set("login")>{tr("Sign in")}</button>
-                            </div>
-                            <div class="form">
-                                <div class="field"><label>{tr("Username")}</label>
-                                    <input type="text" autocomplete="username" spellcheck="false" placeholder="a-z, 0-9, . _ -"
-                                        prop:value=move || username.get() on:input=move |e| username.set(event_target_value(&e).to_lowercase())/></div>
-                                <div class="field"><label>{tr("Password")}</label>
-                                    <input type="password" autocomplete=move || if tab.get() == "register" { "new-password" } else { "current-password" }
-                                        placeholder=move || if tab.get() == "register" { tr("at least 10 characters") } else { "" }
-                                        prop:value=move || password.get() on:input=move |e| password.set(event_target_value(&e))
-                                        on:keydown=move |e| if e.key() == "Enter" { submit2() }/></div>
-                                <button type="button" class="primary" disabled=move || busy.get() on:click=move |_| submit()>
-                                    {move || if tab.get() == "register" { tr("Create my account") } else { tr("Sign me in") }}
-                                </button>
-                                <Show when=move || tab.get() == "login">
-                                    <p class="help">{tr("Signing in reloads the page onto your machine (your disk and your session).")}</p>
-                                </Show>
-                            </div>
-                        }.into_any(),
-                    }}
-                </section>
-                <section class="card">
-                    <h2>{ico("key")}{tr("Vault")}</h2>
-                    <p class="big">{if info.user.mode == "user" { tr("Your key is held by you") } else { tr("Your key is kept by the server") }}</p>
-                    <p class="help">{if info.user.mode == "user" {
-                        tr("Nobody else can read your secrets. On a new device you will give it again (or use your passkey).")
-                    } else {
-                        tr("Encrypted with the server's key: nothing to remember, and your sessions on the server can use it.")
-                    }}</p>
-                    <p class="help">tr("To change it, open the boot menu's settings (Key section).")</p>
-                    <p class="kv"><span>{tr("Secrets")}</span><b>{info.secrets.len()}</b></p>
-                </section>
-                <section class="card">
-                    <h2>{ico("key")}{tr("SSH key")}</h2>
-                    <p class="help">{tr("Your machine uses it for git and SSH; the private key stays in this page, never in the machine. Add the public key at your host or on GitHub.")}</p>
-                    {match ssh {
-                        Some(k) => view! {
-                            <pre class="mono">{k}</pre>
-                            <button type="button" class="ghost" on:click=move |_| { if let Some(k) = &ssh2 { d.bridge.get_value().copy(k); d.notify(true, tr("Copied")); } }>{tr("Copy")}</button>
-                        }.into_any(),
-                        None => view! { <p class="help">{tr("Available once your vault is unlocked.")}</p> }.into_any(),
-                    }}
-                </section>
-                <section class="card">
-                    <h2>{ico("home")}{crate::i18n::tr("Language")}</h2>
-                    <div class="tabs">
-                        <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::En}
-                            on:click=move |_| d.bridge.get_value().set_language("en")>{tr("English")}</button>
-                        <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::Fr}
-                            on:click=move |_| d.bridge.get_value().set_language("fr")>{tr("Français")}</button>
-                    </div>
-                    <p class="help">{crate::i18n::tr("Changing it reloads the page (your session resumes).")}</p>
-                </section>
-                <section class="card">
-                    <h2>{ico("github")}"GitHub"</h2>
-                    {if github {
-                        view! { <p class="big ok">{tr("Connected")}</p><p class="help">{tr("git on github.com uses your token, through the vault.")}</p> }.into_any()
-                    } else {
-                        view! {
-                            <p class="help">{tr("To clone and publish your sites. You confirm on github.com with a code; the token goes to your vault.")}</p>
-                            {move || gh_code.get().map(|(code, url)| view! {
-                                <div class="device-code">
-                                    <small>{tr("Type this code at")}</small>
-                                    <a href=url.clone() target="_blank" rel="noopener">{url.clone()}</a>
-                                    <b class="code">{code}</b>
-                                    <span class="wait"><span class="spinner"></span>{tr("Waiting for GitHub…")}</span>
-                                </div>
-                            })}
-                            <button type="button" class="primary" disabled=move || gh_busy.get() on:click=connect_github>{tr("Connect GitHub")}</button>
-                        }.into_any()
-                    }}
-                </section>
-            </div>
-        </div>
-    }
-}
-
 // --- admin ---------------------------------------------------------------------------
 
 fn view_admin(d: Desk) -> impl IntoView {
     let rows = RwSignal::new(None::<Vec<UserRow>>);
+    // Guests with nothing (no module, no secret): every visitor makes one; hidden unless asked.
+    let show_empty = RwSignal::new(false);
+    let empty = |u: &UserRow| u.username.is_none() && u.secrets == 0 && u.modules.is_empty();
     let bridge = d.bridge.get_value();
     spawn_local(async move {
         match bridge.admin_users().await {
@@ -993,7 +1492,14 @@ fn view_admin(d: Desk) -> impl IntoView {
             <section class="card">
                 {move || match rows.get() {
                     None => view! { <p class="help">{tr("Loading…")}</p> }.into_any(),
-                    Some(list) => view! {
+                    Some(list) => {
+                        let hidden = list.iter().filter(|u| empty(u)).count();
+                        let list: Vec<UserRow> = list.into_iter().filter(|u| show_empty.get() || !empty(u)).collect();
+                        view! {
+                        <label class="admin-filter" class:hidden=hidden == 0>
+                            <input type="checkbox" prop:checked=move || show_empty.get() on:change=move |_| show_empty.update(|v| *v = !*v)/>
+                            {trf("Show the empty guests ({0})", &[&hidden])}
+                        </label>
                         <table class="users">
                             <thead><tr>
                                 <th>{tr("User")}</th><th>{tr("Key")}</th><th>{tr("Modules")}</th><th>{tr("Secrets")}</th><th></th>
@@ -1014,7 +1520,7 @@ fn view_admin(d: Desk) -> impl IntoView {
                                 }).collect_view()}
                             </tbody>
                         </table>
-                    }.into_any(),
+                    }.into_any() }
                 }}
             </section>
             <section class="card">
@@ -1025,7 +1531,7 @@ fn view_admin(d: Desk) -> impl IntoView {
     }
 }
 
-// --- the assistant: personality and directives ----------------------------------------
+// --- Réglages › Assistant: personality, directives, model -----------------------------
 
 #[derive(Clone, Deserialize, serde::Serialize, PartialEq)]
 struct Directive {
@@ -1058,7 +1564,6 @@ fn to_js<T: serde::Serialize>(v: &T) -> JsValue {
 }
 
 fn view_assistant(d: Desk) -> impl IntoView {
-
     let profile = RwSignal::new(None::<ProfileInfo>);
     let bridge = d.bridge.get_value();
     spawn_local(async move {
@@ -1114,7 +1619,7 @@ fn view_assistant(d: Desk) -> impl IntoView {
         };
         let add2 = add.clone();
         let (title, help) = match scope {
-            "orga" => (tr(tr("Organisation")), tr("Set by your organisation; they come first and cannot be changed here. (No organisation yet.)")),
+            "orga" => (tr("Organisation"), tr("Set by your organisation; they come first and cannot be changed here. (No organisation yet.)")),
             "user" => (tr("Yours"), tr("Kept with your account, on every device and session.")),
             _ => (tr("This session"), tr("For this session only; they win over the others.")),
         };
@@ -1149,12 +1654,10 @@ fn view_assistant(d: Desk) -> impl IntoView {
             </section>
         }
     };
+    let model = d.info.with_untracked(|i| i.as_ref().and_then(|i| i.catalog.iter().find(|m| m.id == "assistant").cloned()));
     view! {
-        <div class="page assistant-page">
-            <header class="page-head"><div>
-                <h1>{tr(tr("Assistant"))}</h1>
-                <p>{tr("Who your assistant is, and the rules it follows. Everything here is also in ~/.session-config/, readable in the code interface.")}</p>
-            </div></header>
+        <div class="section-body assistant-page">
+            <p class="section-intro">{tr("Who your assistant is, and the rules it follows. Everything here is also in ~/.session-config/, readable in the code interface.")}</p>
             {move || profile.get().map(|p| view! {
                 <section>
                     <h2 class="section">{tr("Personality")}</h2>
@@ -1172,8 +1675,18 @@ fn view_assistant(d: Desk) -> impl IntoView {
                     <p class="help">{tr("Whatever the personality, the house rules stay: it asks before sending, publishing, paying or deleting.")}</p>
                 </section>
             })}
-            <h2 class="section">{tr(tr("Directives"))}</h2>
-            <div class="cards three-cols">{list("session")}{list("user")}{list("orga")}</div>
+            <section>
+                <h2 class="section">{tr("Directives")}</h2>
+                <div class="cards three-cols">{list("session")}{list("user")}{list("orga")}</div>
+            </section>
+            {model.map(|m| view! {
+                <section class="model">
+                    <h2 class="section">{tr("Model")}</h2>
+                    <p class="help">{tr("Which model Baloo thinks with, and its key (kept in your vault).")}</p>
+                    {view_module(d, m, false)}
+                    <div class="row-actions">{save_button(d)}</div>
+                </section>
+            })}
         </div>
     }
 }
@@ -1207,7 +1720,7 @@ fn view_space(d: Desk, space: String) -> impl IntoView {
                 <ul>{lines.iter().map(|l| view! { <li>{*l}</li> }).collect_view()}</ul>
                 <p class="help">{tr("Meanwhile, Baloo can already take care of it when you ask, for example:")}</p>
                 <blockquote>{ask}</blockquote>
-                <button type="button" class="ghost" on:click=move |_| { d.page.set(Page::Modules); d.open.set(Some(id.clone())) }>{tr("Module settings")}</button>
+                <button type="button" class="ghost" on:click=move |_| d.connection(&id)>{tr("Connection settings")}</button>
             </section>
         </div>
     }

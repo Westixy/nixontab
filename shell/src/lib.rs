@@ -8,6 +8,7 @@ mod i18n;
 mod desk;
 mod ansi;
 mod splash;
+mod machine;
 
 pub use agent::AgentView;
 pub use desk::DeskView;

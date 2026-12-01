@@ -12,7 +12,7 @@
 - L56: TODO
 - L61: Tests
   - L63: Covered (Bun + nixontabd, ad-hoc)
-  - L71: Not covered
+  - L74: Not covered
 
 <!-- /index -->
 
@@ -67,6 +67,9 @@ vault. Programs only see `ANTHROPIC_API_KEY=added-by-nixontab`.
 - An unknown provider: a clear 404.
 - The key is in no file of the guest (`/etc /home /run /tmp`).
 - The access log: `reveal llm/anthropic for the guest's LLM endpoint`.
+
+- Claude Code in the VM (`claude -p`, a tool use writing a file, and the
+  interactive prompt in a pty): answers through `llm.internal`, no sign-in.
 
 ### Not covered
 

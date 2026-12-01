@@ -11,11 +11,11 @@
   - L51: Configuration (per user, `GET|PUT /api/modules`)
   - L61: Status of a module (Bureau)
 - L66: Dependencies
-- L72: Known problems
-- L80: TODO
-- L91: Tests
-  - L93: Covered
-  - L100: Not covered
+- L76: Known problems
+- L84: TODO
+- L95: Tests
+  - L97: Covered
+  - L104: Not covered
 
 <!-- /index -->
 
@@ -68,6 +68,10 @@ secret missing), **ready**.
 - **Accounts** (per user), **Vault** (secret fields), **User interface**
   (the Modules page), planned: **Guest secrets** (declarations), the image
   build.
+
+- Fields are checked as they are typed: an instance's short name is
+  normalised (`Perso É` → `perso-e`, the vault's a-z 0-9 -), an email or URL
+  that is not one is flagged under the field (`field_problem`).
 
 ## Known problems
 

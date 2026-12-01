@@ -146,3 +146,43 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); o
 #splash .menu .behind { margin: 0; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 8px; }
 #splash .menu .spinner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: nx-pulse 1.2s ease-in-out infinite; }
 @keyframes nx-pulse { 50% { opacity: .25; } }
+/* the machine in one line ("Machine: normal · kept · Change"), and the way out of a stuck session */
+#splash .menu .machine-line { margin: 0; display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--line); color: var(--dim); }
+#splash .menu .machine-line > span { flex: 1; }
+#splash .menu .machine-line b { color: var(--fg); font-weight: 600; }
+#splash .menu button.link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline;
+  text-underline-offset: 3px; }
+#splash .menu button.link:hover, #splash .menu button.link:focus-visible { color: var(--fg); }
+#splash .menu .recover { margin: -4px 0 0; font-size: 12px; color: var(--dim); }
+
+/* --- Mowgli: the splash on the desktop's forest (forest.ts) ------------------------
+   The wallpaper fills the screen, a glass card over it; the boot log only shows
+   when asked ("Show the log"), then the card docks in a corner. */
+#splash { background: #05070c; font: 14px/1.45 "Geist", Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: #e8eaee; }
+#splash > .wm-wall { z-index: 0; }
+#splash .log { z-index: 1; opacity: 0; filter: none; background: rgb(5 7 12 / 82%);
+  font: 12px/1.45 ui-monospace, "Geist Mono", Menlo, monospace; }
+#splash.clear .log { opacity: 1; }
+#splash .veil { z-index: 1; background: radial-gradient(ellipse at 50% 50%, rgb(5 7 12 / 10%) 0%, rgb(5 7 12 / 45%) 70%, rgb(5 7 12 / 70%) 100%); }
+#splash .card { z-index: 2; width: min(460px, 100%); gap: 18px; padding: 26px 28px; border-radius: 16px;
+  border: 1px solid rgb(255 255 255 / 10%); background: rgb(12 14 18 / 62%);
+  backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: 0 30px 80px rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 6%); }
+#splash .brand { gap: 12px; }
+#splash .brand .logo svg, #splash .brand svg { width: 40px; height: 40px; animation-duration: 40s; }
+#splash h1 { font-size: 22px; letter-spacing: .01em; }
+#splash h1 small { font-size: 13px; color: #a9b0bb; margin-top: 2px; }
+/* One line and a thin bar: the steps stay in the log's view. */
+#splash .steps { display: none; }
+#splash .bar { height: 3px; background: rgb(255 255 255 / 10%); }
+#splash .bar > i { background: linear-gradient(90deg, #7ebae4, #4f8cff); box-shadow: 0 0 10px #4f8cff99; }
+#splash .row { color: #a9b0bb; font-size: 13px; }
+#splash .now { color: #e8eaee; }
+#splash .toggle { border-color: rgb(255 255 255 / 12%); border-radius: 8px; color: #a9b0bb; padding: .3rem .8rem; font-size: 12px; }
+#splash .toggle:hover { color: #fff; border-color: rgb(79 140 255 / 60%); }
+/* The menus (who is there, the machine) on glass. */
+#splash .menu button { border-color: rgb(255 255 255 / 12%); background: rgb(255 255 255 / 4%); border-radius: 10px; }
+#splash .menu button.primary, #splash .menu button.entry.selected { border-color: rgb(79 140 255 / 70%); background: rgb(79 140 255 / 22%); }
+#splash .menu .who-form input { background: rgb(0 0 0 / 30%); border-color: rgb(255 255 255 / 14%); border-radius: 10px; color: #e8eaee; }
+#splash.clear .card { width: min(340px, 100%); padding: 14px 16px; }

@@ -135,6 +135,10 @@ struct Credentials {
 
 async fn register(State(state): State<AppState>, headers: HeaderMap, Json(c): Json<Credentials>) -> Response {
     let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    // Admin names are made on the server (--create-user), never claimed from the web.
+    if state.admins.iter().any(|a| a.eq_ignore_ascii_case(c.username.trim())) {
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "This username is reserved." }))).into_response();
+    }
     match state.store.register(&mut user, c.username.trim(), &c.password) {
         Ok(()) => user_json(&user, None).into_response(),
         Err(e) => e.into_response(),

@@ -60,6 +60,11 @@ await page.click("#splash .toggle").catch(() => {});
 await new Promise((r) => setTimeout(r, 1500));
 await page.screenshot({ path: path.join(out, "2-splash-log.png") });
 console.log(ts(), "splash screenshots taken");
+// The splash asks who is there (the machine boots behind it): continue, as a user would.
+if (await page.$("#splash .menu.who")) {
+  await page.keyboard.press("Enter");
+  console.log(ts(), "who is there: continued");
+}
 
 const ok = await page.waitForFunction(() => !document.getElementById("splash"), { timeout: 360_000, polling: 1000 })
   .then(() => true, () => false);

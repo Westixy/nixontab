@@ -10,7 +10,9 @@ let
   kwbox = "/usr/bin/kwbox"; # unkernel's tools, from its kw layer (static aarch64)
 in
 {
-  imports = [ ./guest-etc.nix ./persist.nix ./secrets.nix ];
+  # The lean base: what every machine has. What modules bring (secrets, mail,
+  # the agents' CLIs…) is in full.nix (doc/functionnalities/lean-image.md).
+  imports = [ ./guest-etc.nix ./persist.nix ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
   system.stateVersion = "26.05";
@@ -36,6 +38,9 @@ in
     ANTHROPIC_API_KEY = "added-by-nixontab";
     OPENAI_BASE_URL = "http://llm.internal/openai/v1";
     OPENAI_API_KEY = "added-by-nixontab";
+    # Claude Code (full.nix): the image is its version; nothing else leaves but the API.
+    DISABLE_AUTOUPDATER = "1";
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
   };
 
   # ASLR entropy read from the NixOS kernel's config, not unkernel's: its
@@ -106,5 +111,22 @@ in
   security.sudo.wheelNeedsPassword = false;
   nix.settings.trusted-users = [ "root" "@wheel" ];
   users.users.root.initialHashedPassword = "";
-  environment.systemPackages = with pkgs; [ git vim htop curl ];
+  # Lean: nothing besides NixOS's essentials and Nix (no perl, rsync,
+  # strace, man pages, command-not-found).
+  environment.defaultPackages = lib.mkDefault [ ];
+  documentation.man.enable = false;
+  documentation.info.enable = false;
+  documentation.nixos.enable = false;
+  programs.command-not-found.enable = false;
+  environment.systemPackages = [ ];
+  # Images are built outside and swapped, never switched in place: no
+  # nixos-rebuild (Python), no switch-to-configuration (Perl); no image import
+  # service (GnuPG); no copy of nixpkgs for the registry (`nix shell nixpkgs#…`
+  # fetches it the first time). full.nix brings them back.
+  system.disableInstallerTools = lib.mkDefault true;
+  system.switch.enable = lib.mkDefault false;
+  nixpkgs.flake.setNixPath = lib.mkDefault false;
+  nixpkgs.flake.setFlakeRegistry = lib.mkDefault false;
+  systemd.suppressedSystemUnits = [ "systemd-importd.service" ];
+  # Perl stays (NixOS's activation: users, /etc): the user decided so.
 }

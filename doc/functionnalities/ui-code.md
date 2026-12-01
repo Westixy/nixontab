@@ -7,12 +7,12 @@
 <!-- index -->
 - L19: TL;DR
 - L26: Technical documentation
-- L43: Dependencies
-- L47: Known problems
-- L53: TODO
-- L57: Tests
-  - L59: Covered
-  - L64: Not covered
+- L51: Dependencies
+- L55: Known problems
+- L61: TODO
+- L65: Tests
+  - L67: Covered
+  - L72: Not covered
 
 <!-- /index -->
 
@@ -33,10 +33,18 @@ search, and the assistant in the activity bar. Chosen in the boot menu
   input queued until the VM is up.
 - `~/.session-config/` is written at the start (module-protocol.md): the
   session's whole configuration, readable here as files.
-- A **↩ Desk / Bureau** button (top right) switches back to the user
-  interface **in place**: both interfaces are mounted side by side on the same
-  VM (`main.ts`, `showUi`), each the first time it is shown; switching only
-  hides one and shows the other (no reload, no snapshot, no reboot).
+- The workbench is the **Code window** of the window manager
+  (window-manager.md): opened from the Bureau ("Mode code") or the palette, next
+  to the Bureau, on the same VM (no reload).
+- **Claude Code** in the terminal: `claude` (nixpkgs, unfree, allowed for it
+  only; auto-update and non-essential traffic off). It talks to `llm.internal`
+  (`ANTHROPIC_BASE_URL`) with the placeholder key `added-by-nixontab`; the
+  server adds the user's key, never in the VM (llm-endpoint.md). A boot service
+  (`nixontab-claude-defaults`) approves that key and skips the onboarding in
+  `~/.claude.json`, adding to the user's settings without overwriting them.
+  About 4 s to start, ~20 s for a first one-line answer (Node on the JIT CPU).
+- **IronClaw** in the terminal: `ironclaw repl` / `ironclaw run --message`,
+  on `llm.internal` too (doc/ai-modules/agent-ironclaw.md).
 - `rpc.js`: the host API for the agent worker and apps (`fs.read`,
   `fs.write`, `vm.exec`, `agent.*`), over postMessage.
 

@@ -10,11 +10,11 @@
   - L31: Boot sequence
   - L52: The disk in the page
 - L58: Dependencies
-- L63: Known problems
-- L71: TODO
-- L76: Tests
-  - L78: Covered
-  - L85: Not covered
+- L67: Known problems
+- L75: TODO
+- L80: Tests
+  - L82: Covered
+  - L89: Not covered
 
 <!-- /index -->
 
@@ -59,6 +59,10 @@ grows), "keep" needs the per-user Web Lock (one tab) and OPFS. Erase:
 
 - **Guest system** (image, cmdline), **VM runtime**, **Boot menu** (disk
   settings), **Accounts** (a disk per user).
+
+- A second tab of the same user (the disk is locked by the first), or a
+  browser without persistent storage: the session is throwaway, and the
+  Bureau says so in a banner (`keepBlocked`), not only the console.
 
 ## Known problems
 

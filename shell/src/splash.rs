@@ -27,6 +27,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::ansi::Cleaner;
 use crate::i18n::{tr, trf};
+use crate::machine::{Knob, fmt_cpus, fmt_disk, fmt_memory, size_word};
 use crate::{local_storage, now_ms};
 
 struct Step {
@@ -105,20 +106,6 @@ struct KeyState {
     /// A key just made: shown once.
     #[serde(default)]
     key: Option<String>,
-}
-
-/// One of the machine's settings, as JS computed it for this device.
-#[derive(Clone, Deserialize)]
-struct Knob {
-    min: f64,
-    max: f64,
-    step: f64,
-    /// Where it starts (the remembered choice, or the default).
-    value: f64,
-    default: f64,
-    /// Why these bounds (shown under the slider).
-    #[serde(default)]
-    note: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -214,22 +201,6 @@ impl Menu {
         }
         self.editing.set(true);
     }
-}
-
-fn fmt_memory(mib: f64) -> String {
-    if mib < 1024.0 {
-        return format!("{mib:.0} MiB");
-    }
-    let s = format!("{:.2}", mib / 1024.0);
-    format!("{} GiB", s.trim_end_matches('0').trim_end_matches('.'))
-}
-
-fn fmt_disk(gib: f64) -> String {
-    trf("{0} GiB", &[&format!("{gib:.0}")])
-}
-
-fn fmt_cpus(n: f64) -> String {
-    if n == 1.0 { tr("1 CPU").into() } else { trf("{0} CPUs", &[&format!("{n:.0}")]) }
 }
 
 impl Model {
@@ -436,7 +407,7 @@ impl Splash {
     }
 
     /// Who is there (see `WhoOptions`). Resolves to `"continue"` or
-    /// `"settings"` (open the boot menu); `actions` has `login(u, p)`,
+    /// `"settings"` (open the boot menu) or `"fresh"` (boot instead of resuming); `actions` has `login(u, p)`,
     /// `register(u, p)` and `guest()` (the page reloads after a sign-in or
     /// a new guest; register keeps this user, so it resolves "continue").
     pub fn who(&self, opts: JsValue, actions: JsValue) -> Result<js_sys::Promise, JsValue> {
@@ -459,7 +430,8 @@ impl Splash {
             })
         };
         let who = Who {
-            form: RwSignal::new(opts.username.is_none()),
+            // A guest too gets a card to continue (Enter); signing in opens the form.
+            form: RwSignal::new(false),
             username: RwSignal::new(String::new()),
             password: RwSignal::new(String::new()),
             msg: RwSignal::new(String::new()),
@@ -564,6 +536,23 @@ struct WhoOptions {
     /// The named user this browser is signed in as (None: a guest).
     #[serde(default)]
     username: Option<String>,
+    /// The machine that starts: shown in one line ("Machine: normal · kept").
+    #[serde(default)]
+    machine: Option<WhoMachine>,
+}
+
+/// The machine's choice as the startup screen tells it.
+#[derive(Clone, Deserialize)]
+struct WhoMachine {
+    /// Bounds and the chosen values (`value`).
+    cpus: Knob,
+    #[serde(rename = "memoryMiB")]
+    memory_mib: Knob,
+    /// The changes are kept (else a throwaway session).
+    keep: bool,
+    /// A saved session resumes (then "Fresh start" boots instead).
+    #[serde(default)]
+    resume: bool,
 }
 
 #[derive(Clone)]
@@ -618,10 +607,17 @@ impl Who {
 
 fn view_who(m: Model, who: Who) -> impl IntoView {
     let known = who.opts.username.clone();
+    let named = known.is_some();
     let form = who.form;
     let (user, pass, msg, busy) = (who.username, who.password, who.msg, who.busy);
     let cont = { let who = who.clone(); move |_| who.finish("continue") };
     let settings = { let who = who.clone(); move |_| who.finish("settings") };
+    let fresh = { let who = who.clone(); move |_| who.finish("fresh") };
+    let resume = who.opts.machine.as_ref().is_some_and(|x| x.resume);
+    let machine_line = who.opts.machine.as_ref().map(|x| {
+        let kept = if x.keep { tr("kept") } else { tr("throwaway") };
+        format!("{} · {kept}", size_word(x.cpus.value, x.memory_mib.value, &x.cpus, &x.memory_mib))
+    }).unwrap_or_default();
     let sign_in = { let who = who.clone(); move || who.act("login", vec![user.get_untracked(), pass.get_untracked()], false) };
     let register = { let who = who.clone(); move |_| who.act("register", vec![user.get_untracked(), pass.get_untracked()], true) };
     let guest = {
@@ -630,22 +626,23 @@ fn view_who(m: Model, who: Who) -> impl IntoView {
         // A guest already: go on; a named user: a new guest (sign out, reload).
         move |_| if named { who.act("guest", vec![], false) } else { who.finish("continue") }
     };
-    let known_card = known.clone().map(|name| {
+    let known_card = {
         let cont = cont.clone();
+        let label = match &known { Some(name) => trf("Continue as {0}", &[name]), None => tr("Continue as a guest").to_string() };
         view! {
             <button type="button" class="entry selected who-me" on:click=cont>
-                <span class="os">{trf("Continue as {0}", &[&name])}</span>
+                <span class="os">{label}</span>
                 <kbd>"Enter"</kbd>
             </button>
         }
-    });
+    };
     view! {
         <div class="menu who">
             <h2>{match &known { Some(_) => tr("Welcome back"), None => tr("Who are you?") }}</h2>
             <div class="entries">{known_card}</div>
             <Show when=move || form.get() fallback=move || view! {
                 <div class="actions">
-                    <button type="button" on:click=move |_| form.set(true)>{tr("Another account")}</button>
+                    <button type="button" on:click=move |_| form.set(true)>{if known.is_some() { tr("Another account") } else { tr("Sign in or create an account") }}</button>
                     <span class="left"></span>
                 </div>
             }>
@@ -664,12 +661,22 @@ fn view_who(m: Model, who: Who) -> impl IntoView {
                 </form>
             </Show>
             <Show when=move || !msg.get().is_empty()><p class="key-msg">{move || msg.get()}</p></Show>
-            <div class="actions">
-                <button type="button" on:click=guest>{tr("Continue as a guest")}</button>
-                <span class="left"></span>
-                <button type="button" on:click=settings>{tr("Machine settings")}</button>
-            </div>
+            {named.then(|| view! {
+                <div class="actions">
+                    <button type="button" on:click=guest>{tr("Continue as a guest")}</button>
+                </div>
+            })}
+            <p class="machine-line">
+                <span>{tr("Machine:")}" "<b>{machine_line}</b></span>
+                <button type="button" class="link" on:click=settings title=tr("CPUs, memory, disk, what is kept, your key")>{tr("Change")}</button>
+            </p>
             <p class="behind"><span class="spinner-dot"></span>{move || m.now_text.get()}</p>
+            {resume.then(|| view! {
+                <p class="recover">{tr("Something wrong?")}" "
+                    <button type="button" class="link" on:click=fresh
+                        title=tr("Boot the machine instead of resuming the saved session; your files stay")>{tr("Fresh start")}</button>
+                </p>
+            })}
         </div>
     }
 }
@@ -834,11 +841,8 @@ fn view_interface(ui: RwSignal<String>) -> impl IntoView {
 }
 
 fn err_text(v: JsValue) -> String {
-    js_sys::Reflect::get(&v, &"message".into())
-        .ok()
-        .and_then(|m| m.as_string())
-        .or_else(|| v.as_string())
-        .unwrap_or_else(|| "failed".into())
+    let msg = js_sys::Reflect::get(&v, &"message".into()).ok().and_then(|m| m.as_string()).or_else(|| v.as_string());
+    msg.map(|m| crate::i18n::tr_msg(&m)).unwrap_or_else(|| tr("failed").into())
 }
 
 /// Run one of the page's key actions; its answer is the key's new state.
@@ -1052,7 +1056,7 @@ fn view_splash(m: Model) -> impl IntoView {
             <div class="card">
                 <div class="brand">
                     <span class="logo" inner_html=SNOWFLAKE></span>
-                    <h1>"nixontab"<small>{tr("NixOS, in a tab")}</small></h1>
+                    <h1>"Mowgli"<small>{tr("Your assistant, at home")}</small></h1>
                 </div>
                 {move || match (m.who.get(), m.menu.get()) {
                     (Some(who), _) => view_who(m, who).into_any(),

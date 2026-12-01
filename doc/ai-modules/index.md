@@ -50,7 +50,7 @@ numbers**, **TL;DR**, **parameters**, technical documentation,
 | Secret | `secret` | user | working | [secret.md](secret.md) |
 | Anthropic | `llm-provider` | user (orga planned) | working | [llm-anthropic.md](llm-anthropic.md) |
 | Baloo | `agent` | user | partial | [agent-baloo.md](agent-baloo.md) |
-| IronClaw | `agent` | user | planned | [agent-ironclaw.md](agent-ironclaw.md) |
+| IronClaw | `agent` | user | partial | [agent-ironclaw.md](agent-ironclaw.md) |
 | Mail account (himalaya) | `mail-account` | user | working | [mail-account.md](mail-account.md) |
 | SSH key | `ssh-identity` | user | working | [ssh-key.md](ssh-key.md) |
 | Git over HTTPS / SSH | `git-provider` | user | working | [git-provider.md](git-provider.md) |

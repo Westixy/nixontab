@@ -1,0 +1,180 @@
+/* The window manager (wm.ts): a dark desktop, a translucent bar, windows that
+   tile or float. The windows' title bars follow the system theme; their
+   contents bring their own. */
+.wm {
+  --wm-wall: radial-gradient(130% 90% at 50% -10%, #1b2130 0%, #0b0e14 55%, #050608 100%);
+  --wm-bar-bg: rgb(10 12 16 / 72%); --wm-bar-fg: #e8eaee; --wm-bar-dim: #9aa1ad; --wm-bar-line: rgb(255 255 255 / 8%);
+  --wm-win: #ffffff; --wm-head: #f5f6f8; --wm-head-on: #ffffff; --wm-line: #d9dde4; --wm-line-on: #b9c0cc;
+  --wm-fg: #1b1f27; --wm-dim: #5b6472; --wm-title: #6a7280; --wm-title-on: #1b1f27;
+  --wm-accent: #4f8cff; --wm-ok: #45d483; --wm-warn: #f5a524; --wm-bad: #ff6166;
+  --wm-shadow: 0 14px 40px rgb(0 0 0 / 34%), 0 2px 6px rgb(0 0 0 / 24%);
+  --wm-shadow-on: 0 22px 60px rgb(0 0 0 / 50%), 0 3px 8px rgb(0 0 0 / 30%);
+  --wm-ease: cubic-bezier(.2, .7, .2, 1);
+  position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--wm-wall); color: var(--wm-fg);
+  font: 14px/1.45 "Geist", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .wm { --wm-win: #0f1115; --wm-head: #121419; --wm-head-on: #171a20; --wm-line: #262a31; --wm-line-on: #3a404a;
+    --wm-fg: #ededed; --wm-dim: #a1a6b0; --wm-title: #8a919c; --wm-title-on: #ededed; }
+}
+
+/* --- the bar ------------------------------------------------------------------ */
+.wm-bar { flex: none; position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 40px;
+  padding: 0 10px; background: var(--wm-bar-bg); color: var(--wm-bar-fg); border-bottom: 1px solid var(--wm-bar-line);
+  backdrop-filter: blur(18px) saturate(1.6); -webkit-backdrop-filter: blur(18px) saturate(1.6); font-size: 13px; }
+.wm-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; letter-spacing: .01em; padding-right: 6px; }
+.wm-brand::before { content: ""; width: 14px; height: 14px; border-radius: 5px;
+  background: conic-gradient(from 210deg, #7ebae4, #5277c3, #45d483, #7ebae4); box-shadow: 0 0 12px #5277c380; }
+.wm-spaces, .wm-chips { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.wm-chips { overflow-x: auto; scrollbar-width: none; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--wm-bar-line); }
+.wm-fill { flex: 1; }
+.wm-space, .wm-chip, .wm-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px;
+  border: 1px solid transparent; background: transparent; color: var(--wm-bar-dim); font: inherit; white-space: nowrap; cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s; }
+.wm-space:hover, .wm-chip:hover, .wm-btn:hover { background: rgb(255 255 255 / 7%); color: var(--wm-bar-fg); }
+.wm-space.on { background: rgb(79 140 255 / 22%); color: #fff; border-color: rgb(79 140 255 / 45%); }
+.wm-chip.on { background: rgb(255 255 255 / 10%); color: #fff; }
+.wm-chip.on::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--wm-accent); }
+.wm-btn { border-color: var(--wm-bar-line); }
+.wm-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.wm-btn kbd { font: 11px/1 ui-monospace, "Geist Mono", Menlo, monospace; padding: 3px 5px; border-radius: 4px;
+  border: 1px solid var(--wm-bar-line); color: var(--wm-bar-dim); }
+.wm-state { display: inline-flex; align-items: center; gap: 7px; padding: 0 8px 0 6px; color: var(--wm-bar-dim); white-space: nowrap; }
+.wm-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--wm-warn); box-shadow: 0 0 8px currentColor; }
+.wm-state[data-state="starting"]::before { animation: wm-pulse 1s ease-in-out infinite; color: var(--wm-warn); }
+.wm-state[data-state="ready"]::before { background: var(--wm-ok); color: var(--wm-ok); }
+.wm-state[data-state="throwaway"]::before { background: var(--wm-warn); color: var(--wm-warn); }
+@keyframes wm-pulse { 50% { opacity: .3; } }
+
+/* --- the area, the dock --------------------------------------------------------- */
+.wm-main { flex: 1; min-height: 0; display: flex; padding: 10px; }
+.wm-area { flex: 1; min-width: 0; position: relative; }
+.wm-dock { flex: none; display: flex; position: relative; }
+.wm-dock[hidden], .wm-dock-gutter[hidden] { display: none; }
+.wm-dock > .wm-win { position: relative; flex: 1; }
+
+/* --- windows ---------------------------------------------------------------------- */
+.wm-win { position: absolute; display: flex; flex-direction: column; background: var(--wm-win); border: 1px solid var(--wm-line);
+  border-radius: 10px; box-shadow: var(--wm-shadow); transition: box-shadow .15s, border-color .15s; }
+.wm-win[hidden] { display: none; }
+.wm-win.focused { border-color: var(--wm-line-on); box-shadow: var(--wm-shadow-on); }
+.wm.animate .wm-win { transition: left .18s var(--wm-ease), top .18s var(--wm-ease), width .18s var(--wm-ease), height .18s var(--wm-ease), box-shadow .15s; }
+.wm.dragging, .wm.dragging * { user-select: none; }
+.wm.dragging .wm-body { pointer-events: none; } /* the editor's iframes would swallow the pointer */
+.wm-head { flex: none; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 4px 0 12px;
+  background: var(--wm-head); border-bottom: 1px solid var(--wm-line); border-radius: 9px 9px 0 0;
+  cursor: grab; touch-action: none; }
+.wm.dragging .wm-head { cursor: grabbing; }
+.wm-win.focused .wm-head { background: var(--wm-head-on); }
+.wm-head b { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--wm-title); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; transition: color .15s; }
+.wm-win.focused .wm-head b { color: var(--wm-title-on); }
+.wm-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; border: none;
+  border-radius: 6px; background: transparent; color: var(--wm-title); cursor: pointer; transition: background .12s, color .12s; }
+.wm-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.wm-icon:hover { background: rgb(127 127 127 / 14%); color: var(--wm-fg); }
+.wm-icon.wm-close:hover { background: var(--wm-bad); color: #fff; }
+.wm-body { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 0 0 9px 9px; container-type: inline-size; }
+.wm-win.maximized { border-radius: 8px; }
+
+/* Resize: every edge and corner, half outside the frame. */
+.wm-rz { position: absolute; z-index: 2; touch-action: none; }
+.wm-rz-n, .wm-rz-s { left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
+.wm-rz-e, .wm-rz-w { top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
+.wm-rz-n { top: -4px; } .wm-rz-s { bottom: -4px; } .wm-rz-e { right: -4px; } .wm-rz-w { left: -4px; }
+.wm-rz-ne, .wm-rz-nw, .wm-rz-se, .wm-rz-sw { width: 14px; height: 14px; }
+.wm-rz-ne { top: -5px; right: -5px; cursor: nesw-resize; } .wm-rz-sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
+.wm-rz-nw { top: -5px; left: -5px; cursor: nwse-resize; } .wm-rz-se { bottom: -5px; right: -5px; cursor: nwse-resize; }
+.wm-win.maximized .wm-rz { display: none; }
+
+/* Gutters between tiled windows (and before the dock): drag to share the space. */
+.wm-gutter { position: absolute; z-index: 1; touch-action: none; }
+.wm-gutter-v { cursor: col-resize; }
+.wm-gutter-h { cursor: row-resize; }
+.wm-gutter::after { content: ""; position: absolute; border-radius: 2px; background: var(--wm-accent); opacity: 0; transition: opacity .12s; }
+.wm-gutter-v::after { left: 3px; width: 2px; top: 30%; bottom: 30%; }
+.wm-gutter-h::after { top: 3px; height: 2px; left: 30%; right: 30%; }
+.wm-gutter:hover::after, .wm.dragging .wm-gutter:active::after { opacity: .8; }
+.wm-dock-gutter { position: relative; flex: none; width: 10px; align-self: stretch; }
+
+/* Where a window dragged to an edge will snap. */
+.wm-snap { position: absolute; border-radius: 10px; background: rgb(79 140 255 / 14%); border: 1px solid rgb(79 140 255 / 55%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%); pointer-events: none; transition: all .16s var(--wm-ease); }
+.wm-snap[hidden] { display: none; }
+
+/* The contents fill their window: the Bureau, the code editor, Baloo. */
+.wm-body > .desk, .wm-body > .monaco-workbench { position: absolute; inset: 0; height: 100%; }
+.wm .desk { grid-template-columns: 232px minmax(0, 1fr) 0; }
+.wm .desk > .assist { display: none; }
+
+/* --- the palette (Ctrl+K) ---------------------------------------------------------- */
+.wm-palette { position: absolute; inset: 0; z-index: 100000; background: rgb(0 0 0 / 45%); display: flex; justify-content: center;
+  align-items: flex-start; padding-top: 12vh; animation: wm-fade .14s ease-out; }
+.wm-palette-box { width: min(580px, calc(100% - 32px)); background: rgb(18 20 25 / 92%); color: #ededed; border: 1px solid #2d323b;
+  border-radius: 14px; box-shadow: 0 24px 70px rgb(0 0 0 / 55%); overflow: hidden; backdrop-filter: blur(20px) saturate(1.5);
+  animation: wm-rise .16s var(--wm-ease); }
+.wm-palette-box input { box-sizing: border-box; width: 100%; height: 52px; padding: 0 18px; border: none; border-bottom: 1px solid #2d323b;
+  background: transparent; color: #ededed; font: inherit; font-size: 16px; outline: none; }
+.wm-palette-list { display: flex; flex-direction: column; padding: 6px; max-height: 50vh; overflow: auto; }
+.wm-palette-list button { text-align: left; min-height: 40px; padding: 0 12px; border-radius: 8px; border: none;
+  background: transparent; color: #c9ced6; font: inherit; cursor: pointer; }
+.wm-palette-list button.on, .wm-palette-list button:hover { background: rgb(79 140 255 / 20%); color: #fff; }
+@keyframes wm-fade { from { opacity: 0; } }
+@keyframes wm-rise { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+
+/* --- a phone: one window at a time, a bar to switch ---------------------------------- */
+.wm-phonebar { display: none; }
+.wm.phone .wm-phonebar { display: flex; gap: 4px; padding: 6px 8px 10px; background: var(--wm-bar-bg); border-top: 1px solid var(--wm-bar-line);
+  overflow-x: auto; backdrop-filter: blur(18px); }
+.wm.phone .wm-phonebar button { flex: 1 0 auto; min-height: 44px; padding: 0 12px; border-radius: 10px; border: none;
+  background: transparent; color: var(--wm-bar-dim); font: inherit; font-size: 13px; }
+.wm.phone .wm-phonebar button.on { background: rgb(79 140 255 / 22%); color: #fff; font-weight: 600; }
+.wm.phone .wm-main { padding: 0; }
+.wm.phone .wm-win { border-radius: 0; border: none; }
+.wm.phone .wm-head .wm-icon, .wm.phone .wm-rz { display: none; }
+.wm.phone .wm-chips, .wm.phone .wm-layout, .wm.phone .wm-search span, .wm.phone .wm-search kbd { display: none; }
+.wm.phone .desk { grid-template-columns: 64px minmax(0, 1fr) 0; } /* icons only, beside the page */
+
+@media (prefers-reduced-motion: reduce) {
+  .wm *, .wm *::before, .wm *::after { animation: none !important; transition: none !important; }
+}
+
+/* The Bureau, narrow (after the rule above, which it overrides): icons only. */
+@container (max-width: 1100px) { .wm .desk { grid-template-columns: 76px minmax(0, 1fr) 0; } }
+
+/* Baloo's window: the agent view's theme (it uses VS Code's variables). */
+.wm-body.nx-agent-host { display: flex; flex-direction: column; padding: 4px 6px;
+  --vscode-foreground: var(--wm-fg); --vscode-descriptionForeground: var(--wm-dim); --vscode-errorForeground: var(--wm-bad);
+  --vscode-font-family: inherit; --vscode-font-size: 13.5px; --vscode-editor-font-family: ui-monospace, "Geist Mono", Menlo, monospace;
+  --vscode-input-foreground: var(--wm-fg); --vscode-input-background: var(--wm-head); --vscode-input-border: var(--wm-line);
+  --vscode-focusBorder: var(--wm-accent); --vscode-button-foreground: #fff; --vscode-button-background: #2f5fbf;
+  --vscode-button-hoverBackground: #24509f; --vscode-button-secondaryForeground: var(--wm-fg);
+  --vscode-button-secondaryBackground: var(--wm-head); --vscode-button-secondaryHoverBackground: var(--wm-line);
+  --vscode-textLink-foreground: var(--wm-accent); --vscode-inputOption-activeBackground: #2f5fbf22;
+  --vscode-widget-border: var(--wm-line); --vscode-textCodeBlock-background: var(--wm-head); --vscode-panel-border: var(--wm-line); }
+.wm-body.nx-agent-host .nx-form input, .wm-body.nx-agent-host .nx-form select, .wm-body.nx-agent-host .nx-prompt textarea { border-radius: 10px; padding: 8px 10px; }
+.wm-body.nx-agent-host .nx-button { border-radius: 10px; padding: 7px 14px; font-weight: 600; }
+.wm-body.nx-agent-host .nx-user { border-radius: 14px 14px 4px 14px; padding: 8px 12px; }
+.wm-win:not(.floating) .wm-rz { display: none; } /* tiled: the gutters resize them */
+
+/* --- the wallpaper (forest.ts): scenes that fade into each other, a slow zoom ------ */
+.wm-wall { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #05070c; }
+.wm-wall-scene { position: absolute; inset: -3%; background-size: cover; background-position: center; opacity: 0;
+  transition: opacity 6s ease-in-out; transform: scale(1); }
+.wm-wall-scene::after { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / var(--dim, .3)); }
+.wm-wall-scene.on { opacity: 1; animation: wm-drift 70s ease-in-out infinite alternate; }
+@keyframes wm-drift { from { transform: scale(1) translate3d(0, 0, 0); } to { transform: scale(1.06) translate3d(-1.2%, -.8%, 0); } }
+.wm-bar, .wm-main, .wm-phonebar { position: relative; z-index: 1; }
+
+/* --- glass windows (the terminal): the desktop shows through, blurred -------------- */
+.wm-win.wm-glass { background: rgb(9 10 13 / 80%); border-color: rgb(255 255 255 / 10%);
+  backdrop-filter: blur(22px) saturate(1.5); -webkit-backdrop-filter: blur(22px) saturate(1.5); }
+.wm-win.wm-glass.focused { border-color: rgb(255 255 255 / 18%); }
+.wm-win.wm-glass .wm-head, .wm-win.wm-glass.focused .wm-head { background: rgb(255 255 255 / 4%); border-bottom-color: rgb(255 255 255 / 7%); }
+.wm-win.wm-glass .wm-head b { color: #a9b0bb; }
+.wm-win.wm-glass.focused .wm-head b { color: #f2f4f7; }
+.wm-win.wm-glass .wm-icon { color: #a9b0bb; }
+.wm-term-body { padding: 8px 4px 4px 10px; }
+.wm-term { position: absolute; inset: 8px 4px 4px 10px; }
+.wm-term .xterm, .wm-term .xterm-viewport, .wm-term .xterm-screen { background: transparent !important; }
+.wm-term .xterm-viewport { scrollbar-width: thin; scrollbar-color: #333 transparent; }

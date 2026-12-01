@@ -1,6 +1,6 @@
 # IronClaw
 
-**Status:** planned
+**Status:** partial (in the terminal of the code interface; not yet a service with its WebUI)
 **Type:** `agent`
 **Scope:** user
 **Code:** none yet
@@ -10,12 +10,12 @@
 - L22: TL;DR
 - L29: Parameters
 - L37: Technical documentation
-- L43: Dependencies
-- L48: Known problems
-- L53: TODO
-- L57: Tests
-  - L59: Covered
-  - L63: Not covered
+- L58: Dependencies
+- L63: Known problems
+- L68: TODO
+- L73: Tests
+  - L75: Covered
+  - L81: Not covered
 
 <!-- /index -->
 
@@ -36,9 +36,24 @@ ships an `aarch64-unknown-linux-musl` static binary.
 
 ## Technical documentation
 
-Planned: package the musl binary; a systemd user service with SQLite
-storage on the persisted state; its WebUI on the guest's loopback, shown in
-the page through a port proxy (`vm.fetch`); its LLM calls to `llm.internal`.
+**In the terminal (done)** — `nix/ironclaw.nix`:
+
+- Upstream's static `aarch64-unknown-linux-musl` release 1.4.1 (not in
+  nixpkgs), checked against its published sha256; 139 MB, starts in 0.5 s.
+- `ironclaw` is a wrapper: started from the home (its workspace would overlap
+  its skills: "workspace root must not overlap default skill root"), it works
+  in `~/ironclaw`.
+- A boot service (`nixontab-ironclaw-setup`, as `user`), only when
+  `~/.ironclaw/reborn/config.toml` does not exist: `ironclaw onboard
+  --no-service`, then its `[llm.default]` slot set to `anthropic`, `base_url =
+  http://llm.internal/anthropic`, `api_key_env = ANTHROPIC_API_KEY` (the
+  placeholder of the environment), model `claude-sonnet-5-5`. The real key is
+  added by the server (llm-endpoint.md); IronClaw's encrypted store only ever
+  holds the placeholder. The user's own configuration is never touched.
+- Use: `ironclaw repl` (interactive), `ironclaw run --message "…"` (one turn).
+
+**Planned**: a service with its WebUI on the guest's loopback, shown in the
+page through a port proxy (`vm.fetch`); as a Bureau agent (module).
 
 ## Dependencies
 
@@ -52,14 +67,17 @@ the page through a port proxy (`vm.fetch`); its LLM calls to `llm.internal`.
 
 ## TODO
 
-- Spike: start, memory use, one turn with a shell tool.
+- Its WebUI as a page view (port proxy); a module (persona, MCP tools).
+- Its INFO logs ignore `RUST_LOG` (cosmetic).
 
 ## Tests
 
 ### Covered
 
-- None.
+- Chromium (ad-hoc): `--version`; the boot setup; one turn and a tool use
+  (wrote a file) through `llm.internal`; started from the home; `ironclaw repl`
+  in a pty (question → answer).
 
 ### Not covered
 
-- Everything.
+- Its WebUI, channels, routines, MCP; long sessions (memory).

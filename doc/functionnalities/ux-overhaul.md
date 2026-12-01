@@ -1,20 +1,21 @@
 # UI/UX overhaul (big TODO)
 
-**Status:** planned (decided 2026-11-30: the PoC works; making it usable is the next big piece)
+**Status:** partial (decided 2026-11-30; proposals 1 and 2 implemented 2026-12-01: the Réglages page and the startup line; the rest planned)
 **Code:** all of the interface: `shell/src/` (splash, desk, agent), `ui/src/` (main, desk, vault, sessionconfig), `ui/public/modules/catalog.json`
 
 ## Index
 <!-- index -->
-- L21: TL;DR
-- L31: Technical documentation
-  - L33: What hurts today
-  - L53: Proposals
-- L93: Dependencies
-- L98: Known problems
-- L102: TODO
-- L107: Tests
-  - L109: Covered
-  - L113: Not covered
+- L22: TL;DR
+- L32: Technical documentation
+  - L34: Decided: a window manager (2026-12-01)
+  - L60: What hurts today
+  - L80: Proposals
+- L123: Dependencies
+- L128: Known problems
+- L132: TODO
+- L157: Tests
+  - L159: Covered
+  - L163: Not covered
 
 <!-- /index -->
 
@@ -29,6 +30,32 @@ lists the problems seen in the PoC and the proposals; each proposal becomes a
 functionality page when it is designed.
 
 ## Technical documentation
+
+### Decided: a window manager (2026-12-01)
+
+The Bureau becomes a **window manager**: what is the Bureau today (home,
+navigation, settings) becomes the **default window**; Courrier, a project, the
+code editor, a terminal, Baloo… open as other windows next to it. **Tiling and floating** (decided by the user); the rest decided here, to
+revisit if needed:
+
+- **Tiling by default**: windows share the screen automatically (a main
+  window and a stack, like i3/dwm); any window can **float** (moved, resized,
+  on top) or be maximised, and go back.
+- **The Bureau is the default window**: always there, it cannot be closed
+  (home, navigation, settings); everything else opens from it.
+- **Workspaces = projects**: each project has its workspace (its page, its
+  code editor, its terminals, its Baloo conversation); a personal workspace
+  holds the Bureau and Courrier.
+- **Baloo is a window too**, docked on the side by default; one conversation
+  per workspace, so a project's Baloo knows that project.
+- **Window kinds**: native views (Bureau, Courrier, a project, Settings), the
+  code editor (the workbench), a terminal, later a guest service's web page
+  (IronClaw's WebUI, through a port proxy).
+- **Restored**: each workspace's layout is saved with the user's profile and
+  comes back on the next visit, on any device.
+- **Keyboard**: a command palette (Ctrl+K: open, switch, move a window) and a
+  few shortcuts that do not fight the browser's.
+- **Small screens**: one window at a time, a bar to switch between them.
 
 ### What hurts today
 
@@ -52,7 +79,8 @@ functionality page when it is designed.
 
 ### Proposals
 
-1. **One Settings area**, sections:
+1. **One Settings area** (*implemented, 2026-12-01*: the Bureau's
+   **Réglages**, ui-user.md; left: settings on the server, see TODO), sections:
    - *Me*: account, language, security (who holds the key, passkeys, sessions/devices);
    - *Machine*: size (CPU/memory/disk as presets: small / normal / large, details
      behind "advanced"), persistence (keep / throwaway / erase), default interface;
@@ -61,7 +89,9 @@ functionality page when it is designed.
    User preferences live on the server (they follow the user); localStorage only
    caches; one versioned settings schema with migrations; URL parameters only
    for tests and links.
-2. **Startup = who + go**: the who screen (done) plus one line "Machine:
+2. **Startup = who + go** (*implemented, 2026-12-01*: the line and
+   "Changer", "Redémarrer à neuf"; boot-menu.md; the splash and the machine
+   flow will be reworked again): the who screen (done) plus one line "Machine:
    normal, kept · change"; the GRUB-like menu becomes the *Machine* settings
    (and a recovery entry: fresh boot, erase).
 3. **Onboarding** for a new user: language → what do you want to do (mail,
@@ -101,14 +131,34 @@ functionality page when it is designed.
 
 ## TODO
 
-- Agree on the information architecture (screens and navigation) with the user,
-  then a clickable mock-up, then implement section by section.
+- **Proposals 1 and 2 (done 2026-12-01)**: Réglages in four sections (Moi,
+  Machine, Assistant, Connexions) replaces the Assistant, Modules and Account
+  pages; the sidebar is Accueil, the spaces, Réglages, Admin; Home's links
+  open the right section; Machine's settings apply at the next start, or now
+  with "Redémarrer pour appliquer"; the startup screen says "Machine : normale
+  · gardée · Changer" and offers "Redémarrer à neuf". Left: the settings on
+  the server (Machine is still per browser, localStorage), one versioned
+  settings schema with migrations; Moi's passkeys and devices; the knob notes
+  in French; the boot menu itself still exists (behind "Changer") and keeps
+  the key section; Connexions is still today's module forms (providers:
+  phase 3).
+- **Step 1 (in progress, 2026-12-01)**: the information architecture as a
+  clickable mock-up (a private Design artifact; its sources are kept out of git
+  in `.ux-mockup/`): the map (where each setting goes), Startup (who + go),
+  Home (what needs attention, Baloo with button confirmations), Settings (Me,
+  Machine, Assistant, Connections), a connection ("Test the connection", what
+  Baloo may do), the Courrier space. Revised after module-architecture.md:
+  Connections = providers grouped by type (from the catalogue or a Nix
+  derivation from the web, at the user's risk), Projects replace spaces (a
+  project page: providers by role, AGENTS.md, the state option). To validate
+  with the user.
+- Then implement section by section.
 
 ## Tests
 
 ### Covered
 
-- None (planned).
+- Proposals 1 and 2: ad-hoc Chromium (ui-user.md, boot-menu.md).
 
 ### Not covered
 

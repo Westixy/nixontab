@@ -1,8 +1,8 @@
 // The user interface ("Bureau", shell/src/desk.rs): what it asks of the page.
 // The other interface, "code", is the VS Code workbench (workbench.ts).
 // Both get ~/.session-config/ (sessionconfig.ts), kept in sync from here.
-import type { Shell } from './shell'
-import type { Settings, Vm } from './vm'
+import type { DeskViewHandle, SettingsSection, Shell } from './shell'
+import { PENDING_KEY, preparedMachine, rememberSettings, type Settings, type Vm } from './vm'
 import type { Vault } from './vault'
 import { lang, setLang, type Lang } from './i18n'
 import { PERSONALITIES } from './personas'
@@ -26,7 +26,18 @@ let catalog: Promise<{ modules: any[] }> | null = null
 const loadCatalog = () => (catalog ??= fetch('modules/catalog.json').then((r) => r.json()))
 let assistant: unknown = null
 /** Kept for the page's life (see mountAssistant). */
-let desk: unknown = null
+let desk: DeskViewHandle | null = null
+
+/**
+ * Open the Bureau on Réglages at a section (and, for Connexions, at a module),
+ * e.g. openSettings('machine') or openSettings('connections', 'mail').
+ * Before the Bureau is mounted, use `SessionCtx.startSettings` instead. False when there is no Bureau.
+ */
+export function openSettings(section: SettingsSection = 'me', module?: string): boolean {
+  if (!desk) return false
+  desk.showSettings(section, module)
+  return true
+}
 
 export interface SessionCtx {
   vm: Vm
@@ -35,8 +46,14 @@ export interface SessionCtx {
   ui: Interface
   image?: string
   agentBridge: { call(m: string, p: unknown): Promise<unknown>; onEvent(cb: (k: string, d: unknown) => void): () => void }
+  /** Why the changes are not kept although they were meant to be (shown as a banner). */
+  keepBlocked?: string
   /** Switch to the other interface in place (same VM, no reload). */
   switchUi?: (ui: Interface) => void
+  /** In the window manager: Baloo has his own window, the Bureau mounts no panel for him. */
+  inWindowManager?: boolean
+  /** Open the Bureau on Réglages at this section (and module) instead of Accueil. */
+  startSettings?: { section: SettingsSection; module?: string }
 }
 
 async function sessionInput(ctx: SessionCtx): Promise<SessionConfigInput> {
@@ -76,6 +93,29 @@ export async function refreshSession(ctx: SessionCtx): Promise<void> {
   }).catch((e) => console.warn('assistant:', e))
 }
 
+/** Réglages › Machine: what the next start uses (size, disk, kept); `reset` erases the changes at that start only. */
+interface MachineChoice { cpus: number; memoryMiB: number; diskGiB?: number | null; keep: boolean; reset?: boolean }
+
+/** The machine's bounds on this device and the choice for the next start (remembered, else the defaults). */
+function nextStart() {
+  const p = preparedMachine()
+  if (!p) return null
+  const { cpus, memoryMiB, diskGiB, keep, keepBlocked } = p.menu
+  return { cpus, memoryMiB, diskGiB: diskGiB ?? null, keep, keepBlocked: keepBlocked ?? null, canKeep: p.canKeep, ui: savedInterface() }
+}
+
+/** Remember the choice for the next starts (as the boot menu's "Remember"). */
+function saveNext(c: MachineChoice) {
+  const p = preparedMachine()
+  const kept: Settings = { cpus: c.cpus, memoryMiB: c.memoryMiB, diskGiB: c.diskGiB ?? undefined, keep: c.keep }
+  rememberSettings(kept)
+  if (!p) return
+  p.menu.cpus.value = c.cpus
+  p.menu.memoryMiB.value = c.memoryMiB
+  if (p.menu.diskGiB && c.diskGiB != null) p.menu.diskGiB.value = c.diskGiB
+  p.menu.keep = c.keep && p.canKeep
+}
+
 export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
   const { vm, vault, settings } = ctx
   let github: Promise<void> | null = null
@@ -94,12 +134,14 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
       ])
       return {
         user: { username: vault.account.username, mode: vault.account.mode, admin: !!vault.account.admin, impersonatedBy: vault.account.impersonatedBy ?? null },
-        machine: { cpus: settings.cpus, memoryMiB: settings.memoryMiB, diskGiB: settings.diskGiB ?? null, persistence: vm.persistence, resumed: vm.resumed },
+        machine: { cpus: settings.cpus, memoryMiB: settings.memoryMiB, diskGiB: settings.diskGiB ?? null, persistence: vm.persistence, resumed: vm.resumed, keepBlocked: ctx.keepBlocked ?? null },
         catalog: cat.modules,
         modules,
         secrets,
         sshPublicKey: ssh,
-        lang: lang()
+        lang: lang(),
+        key: vault.state(),
+        next: nextStart()
       }
     },
     saveModules: async (config: unknown) => { await vault.saveModules(config); void refresh() },
@@ -113,7 +155,7 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
     }),
     githubWait: () => github ?? Promise.reject(new Error('not started')),
     copy: (text: string) => { void navigator.clipboard?.writeText(text) },
-    codeMode: () => { rememberInterface('code'); ctx.switchUi ? ctx.switchUi('code') : void leave() },
+    codeMode: () => { ctx.switchUi ? ctx.switchUi('code') : (rememberInterface('code'), void leave()) },
     setLanguage: (l: Lang) => { setLang(l); void leave() },
     // Admin: users, act as one (their machine boots in this tab), and back.
     adminUsers: () => vault.adminUsers(),
@@ -135,10 +177,38 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
       void refresh()
     },
     saveSession: async (session: Directive[]) => { setSessionDirectives(session); void refresh() },
+    // Réglages › Machine: boot-time settings, for the next start (or now: restart).
+    saveMachine: (c: MachineChoice) => { saveNext(c) },
+    restartMachine: async (c: MachineChoice) => {
+      saveNext(c)
+      const next: Settings = { cpus: c.cpus, memoryMiB: c.memoryMiB, diskGiB: c.diskGiB ?? undefined, keep: c.keep, reset: !!c.reset, resume: false }
+      sessionStorage.setItem(PENDING_KEY, JSON.stringify({ who: 'done', settings: next }))
+      // A boot follows (a saved session would not match the new machine): flush the disk, no session to save.
+      await vm.kernel.sync({ timeout: 2000 }).catch(() => false)
+      location.reload()
+    },
+    setStartInterface: (ui: Interface) => rememberInterface(ui),
+    // Réglages › Moi › Sécurité: who holds the key (as the boot menu's Key section).
+    keyAction: async (name: string, arg?: unknown) => {
+      let key: string | undefined
+      if (name === 'newKey') key = await vault.newKeyHeldByMe()
+      else if (name === 'toServer') await vault.giveKeyToServer()
+      else if (name === 'keep') await vault.keepOnDevice(!!arg)
+      else if (name === 'unlock') await vault.unlock(String(arg ?? ''))
+      else if (name === 'unlockPasskey') await vault.unlockWithPasskey()
+      else throw new Error(`unknown key action ${name}`)
+      void refresh()
+      return { ...vault.state(), key }
+    },
     // Kept: a dropped wasm-bindgen object may be freed, and its view unmounted.
-    mountAssistant: (host: HTMLElement) => { assistant ??= new shell.AgentView(host, ctx.agentBridge) }
+    mountAssistant: (host: HTMLElement) => { if (!ctx.inWindowManager) assistant ??= new shell.AgentView(host, ctx.agentBridge) }
   }
   el.classList.add('desk-host')
-  desk ??= new shell.DeskView(el, bridge)
+  if (!desk) {
+    desk = new shell.DeskView(el, bridge)
+    if (ctx.startSettings) desk.showSettings(ctx.startSettings.section, ctx.startSettings.module)
+    const w = window as any
+    if (w.nixontab) w.nixontab.openSettings = openSettings // devtools and tests
+  }
   return desk
 }

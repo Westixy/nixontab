@@ -33,8 +33,8 @@ use tracing_subscriber::EnvFilter;
 #[command(version, about = "nixontab server: static site, WISP relay, LLM relay")]
 struct Args {
     /// The built site to serve (`nix build .#site`).
-    #[arg(long, env = "NIXONTAB_SITE")]
-    site: PathBuf,
+    #[arg(long, env = "NIXONTAB_SITE", required_unless_present = "create_user")]
+    site: Option<PathBuf>,
 
     /// Address to listen on.
     #[arg(long, env = "NIXONTAB_LISTEN", default_value = "127.0.0.1:8080")]
@@ -49,12 +49,19 @@ struct Args {
     wisp_allow_private: bool,
 
     /// Accounts (usernames) that are admins: they can list users and act as them.
+    /// These names are reserved: nobody can register them from the web;
+    /// create them here with --create-user.
     #[arg(long = "admin", env = "NIXONTAB_ADMINS", value_delimiter = ',')]
     admins: Vec<String>,
 
     /// An OAuth App's client id (device flow enabled): "Connect GitHub".
     #[arg(long, env = "NIXONTAB_GITHUB_CLIENT_ID")]
     github_client_id: Option<String>,
+
+    /// Create an account with this username (its password from NIXONTAB_PASSWORD,
+    /// else the first line of stdin), then exit. The way to create an admin.
+    #[arg(long, value_name = "USERNAME")]
+    create_user: Option<String>,
 
     /// Where users and their secrets are kept, and the server's age key.
     #[arg(long, env = "NIXONTAB_STATE", default_value = "nixontab-state")]
@@ -79,6 +86,11 @@ async fn main() {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "nixontabd=info".into()))
         .init();
     let args = Args::parse();
+    if let Some(name) = &args.create_user {
+        create_user(&args.state, name);
+        return;
+    }
+    let site = args.site.clone().expect("--site");
 
     let state = AppState {
         egress: Arc::new(policy::Egress { allow_private: args.wisp_allow_private }),
@@ -96,7 +108,7 @@ async fn main() {
         .route("/llm-relay/{host}/{*path}", any(relay::handle))
         .with_state(state)
         // ServeDir answers Range requests: the guest image is read lazily.
-        .fallback_service(ServeDir::new(&args.site).append_index_html_on_directories(true))
+        .fallback_service(ServeDir::new(&site).append_index_html_on_directories(true))
         // Cross-origin isolation: shared memory, so the kernel gets several CPUs.
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("cross-origin-opener-policy"),
@@ -109,7 +121,7 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind(args.listen).await.expect("bind");
     tracing::info!("nixontab -> http://{}", args.listen);
-    tracing::info!("site: {}", args.site.display());
+    tracing::info!("site: {}", site.display());
     if args.relay_hosts.is_empty() {
         tracing::info!("llm relay: disabled (--relay-host / NIXONTAB_RELAY_HOSTS)");
     } else {
@@ -133,4 +145,23 @@ async fn wisp_upgrade(
     let llm = query.get("grant").and_then(|g| state.grants.get(g)).map(|g| (g, state.http.clone()));
     let session = wisp::Session { egress: state.egress.clone(), llm };
     ws.on_upgrade(move |socket| wisp::serve(socket, session))
+}
+
+/// `--create-user`: an account made on the server (an admin), not from the web.
+fn create_user(state: &std::path::Path, name: &str) {
+    let password = std::env::var("NIXONTAB_PASSWORD").ok().unwrap_or_else(|| {
+        eprint!("password for {name}: ");
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).expect("stdin");
+        line.trim_end_matches(['\r', '\n']).to_owned()
+    });
+    let store = secrets::Store::open(state).unwrap_or_else(|e| panic!("state {}: {e}", state.display()));
+    let (mut user, _) = store.create_user().unwrap_or_else(|e| panic!("{e}"));
+    match store.register(&mut user, name.trim(), &password) {
+        Ok(()) => println!("created {name} ({})", user.id),
+        Err(e) => {
+            eprintln!("{name}: {e}");
+            std::process::exit(1);
+        }
+    }
 }

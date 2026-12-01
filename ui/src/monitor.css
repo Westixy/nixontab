@@ -1,0 +1,63 @@
+/* The Monitor window (monitor.ts): dark cards on the glass body, one tone per resource
+   (CPU blue, memory violet, disk teal, network pink), numbers in a monospace face. */
+.mon-body { color: #ededed; }
+.mon { position: absolute; inset: 0; overflow: auto; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 10px;
+  font: 12.5px/1.35 Geist, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  scrollbar-width: thin; scrollbar-color: #333 transparent; }
+.mon b, .mon-big, .mon-top td.n, .mon-chip { font-family: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+
+.mon-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.mon-chip { padding: 2px 8px; border-radius: 999px; border: 1px solid #242424; background: rgb(17 17 17 / 70%); color: #a1a1a1; font-size: 11.5px; white-space: nowrap; }
+.mon-chip.mon-state { color: #f5a524; border-color: rgb(245 165 36 / 35%); }
+.mon-chip:empty { display: none; }
+
+.mon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.mon-card { --tone: #52a8ff; position: relative; min-width: 0; padding: 10px 12px 10px; border-radius: 10px;
+  background: rgb(14 14 16 / 78%); border: 1px solid #242424; display: flex; flex-direction: column; gap: 8px; }
+.mon-card::before { content: ""; position: absolute; left: 12px; right: 12px; top: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--tone), transparent); opacity: .55; }
+.mon-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.mon-title { margin: 0; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #a1a1a1; display: flex; align-items: center; gap: 7px; }
+.mon-title::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--tone); box-shadow: 0 0 8px var(--tone); }
+.mon-big { font-size: 15px; font-weight: 600; color: #ededed; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.mon-chart { display: block; width: 100%; height: 72px; border-radius: 6px; background: rgb(255 255 255 / 2.5%); }
+.mon-vcpus { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 12px; }
+.mon-vcpu { display: grid; grid-template-columns: 34px 1fr 40px; align-items: center; gap: 6px; }
+.mon-vcpu .mon-chart { height: 18px; border-radius: 3px; }
+.mon-vcpu-name { color: #7d7d7d; font-size: 11px; font-family: "Geist Mono", ui-monospace, monospace; }
+.mon-vcpu b { text-align: right; font-weight: 500; font-size: 11.5px; }
+
+.mon-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: #2a2a2a; }
+.mon-bar i { display: block; height: 100%; transition: width .6s ease; }
+.mon-bar-used { background: #b28cff; }
+.mon-bar-cache { background: rgb(178 140 255 / 40%); }
+
+.mon-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: #a1a1a1; font-size: 11.5px; }
+.mon-key { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mon-key i { width: 8px; height: 2px; border-radius: 1px; background: var(--key); }
+.mon-key b { color: #ededed; font-weight: 500; }
+.mon-foot { color: #7d7d7d; font-size: 11.5px; }
+.mon-foot:empty { display: none; }
+
+.mon-topcard { grid-column: 1 / -1; }
+.mon-top { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+.mon-top th { text-align: left; font-weight: 500; color: #7d7d7d; font-size: 11px; padding: 0 6px 4px; border-bottom: 1px solid #242424; }
+.mon-top td { padding: 3px 6px; border-bottom: 1px solid rgb(36 36 36 / 60%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mon-top tr:last-child td { border-bottom: 0; }
+.mon-top .n { text-align: right; width: 64px; }
+.mon-top th.n:nth-child(2), .mon-top td.n:nth-child(2) { width: 58px; color: #7d7d7d; }
+.mon-top td.k { color: #7d7d7d; font-style: italic; }
+.mon-top td.hot { color: #f5a524; }
+
+.mon-note { margin: 0; color: #6b6b6b; font-size: 11px; }
+.mon.paused .mon-chart { opacity: .5; }
+
+@container (max-width: 520px) {
+  .mon { padding: 8px 8px 12px; gap: 8px; }
+  .mon-grid { grid-template-columns: 1fr; gap: 8px; }
+  .mon-chart { height: 60px; }
+  .mon-top .n { width: 54px; }
+  .mon-top th.n:nth-child(2), .mon-top td.n:nth-child(2) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .mon-bar i { transition: none; } }

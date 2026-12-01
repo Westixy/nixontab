@@ -1,111 +1,171 @@
 # User interface (Bureau)
 
-**Status:** partial (home, modules, account and the assistant; the spaces are placeholders)
-**Code:** `shell/src/desk.rs`, `ui/src/desk.ts`, `ui/src/desk.css`, `ui/src/main.ts`, `ui/public/modules/catalog.json`
+**Status:** partial (home, the Réglages page in four sections, admin; the spaces are placeholders)
+**Code:** `shell/src/desk.rs`, `shell/src/machine.rs`, `ui/src/desk.ts`, `ui/src/desk.css`, `ui/src/main.ts`, `ui/public/modules/catalog.json`
 
 ## Index
 <!-- index -->
 - L22: TL;DR
-- L29: Technical documentation
-  - L31: Mounting
-  - L48: Pages
-  - L71: Look
-- L77: Dependencies
-- L82: Known problems
-- L89: TODO
-- L95: Tests
-  - L97: Covered (ad-hoc Chromium)
-  - L108: Not covered
+- L35: Technical documentation
+  - L37: Mounting
+  - L65: Pages
+  - L111: Look
+- L118: Dependencies
+- L124: Known problems
+- L138: TODO
+- L147: Tests
+  - L149: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
+  - L167: Not covered
 
 <!-- /index -->
 
 ## TL;DR
 
 The default interface for people, not developers: a sidebar (**Accueil**,
-**Modules**, **Compte**, and a space per enabled module: Courrier, Compta,
-Sites web), and **Baloo**, the assistant, in a panel on the right. In
-French. "Mode code" switches to the workbench (ui-code.md).
+a space per enabled connection: Courrier, Compta, Sites web; then
+**Réglages**, and **Admin** for admins), and **Baloo**, the assistant (his
+own window in the window manager, window-manager.md). **Réglages** is the
+one place for settings, in four sections: **Moi** (account, language, who
+holds the key, the SSH key), **Machine** (size as presets, what is kept, the
+interface at startup: they apply at the next start, or now with "Redémarrer
+pour appliquer"), **Assistant** (personality, directives, model) and
+**Connexions** (the modules: mail, accounting, sites, GitHub). "Mode code"
+opens the workbench (ui-code.md).
 
 ## Technical documentation
 
 ### Mounting
 
-`main.ts` reads the interface (boot menu, remembered in localStorage
-`nixontab.ui`, default `user`) and calls `startDesk(container, shell, ctx)`
-behind the splash. `DeskView` (Leptos) gets a bridge (desk.ts):
+`main.ts` mounts the Bureau as the window manager's default window and
+calls `startDesk(body, shell, ctx)` behind the splash. `DeskView` (Leptos)
+gets a bridge (desk.ts):
 
 | Bridge | Does |
 |---|---|
-| `info()` | user (username, key mode), machine (settings, persistence, resumed), catalogue, module config, secret names, SSH public key |
+| `info()` | user (username, key mode), the running machine (settings, persistence, resumed), catalogue, module config, secret names, SSH public key, `key` (the vault's state), `next` (the machine's bounds on this device and the choice for the next start, from `preparedMachine()` in vm.ts) |
 | `saveModules(config)` | `PUT /api/modules` |
 | `putSecret(name, value)` | the vault (encrypted to the user's key) |
 | `register / login / logout` | accounts.md; sign-in and sign-out save the machine and reload |
 | `githubStart / githubWait` | github.md (the code to type, then the outcome) |
 | `profile()`, `saveProfile()`, `saveSession()` | personality and directives (module-protocol.md) |
 | `setLanguage(lang)` | i18n.md: saves the session, reloads |
-| `copy(text)`, `codeMode()`, `mountAssistant(el)` | clipboard; switch to the workbench in place (same VM, no reload; ui-code.md); the agent view in the panel |
+| `saveMachine(choice)` | remembers `{cpus, memoryMiB, diskGiB, keep}` for the next starts (`rememberSettings`, as the boot menu's "Remember") |
+| `restartMachine(choice)` | the same, then reloads straight into it: `nixontab.boot.pending` (sessionStorage, `PENDING_KEY`) carries the settings with `resume: false` (and `reset` to erase the changes), so the page boots without the who screen nor the menu; the disk is flushed first (no session saved: a boot follows) |
+| `setStartInterface(ui)` | the interface at startup (`nixontab.ui`) |
+| `keyAction(name, arg)` | the key: `newKey` (returns it, shown once), `toServer`, `keep` (passkey on this device), `unlock`, `unlockPasskey`; returns the key's new state |
+| `copy(text)`, `codeMode()`, `mountAssistant(el)` | clipboard; open the Code window (same VM, no reload; ui-code.md); the agent view (none inside the window manager) |
+
+Opening the Bureau on Réglages from JS: `openSettings(section, module?)`
+(desk.ts; `section` is `me`, `machine`, `assistant` or `connections`;
+`module`, e.g. `mail`, opens Connexions at that module; false when no Bureau
+is mounted), or at mount time `startDesk(el, shell, { ...ctx, startSettings:
+{ section: 'machine' } })`. Both call `DeskView.showSettings(section,
+module)`; `DeskView.showHome()` goes back to Accueil.
 
 ### Pages
 
-- **Assistant**: the personality (Baloo, Sobre, Mentor, Express) and the
-  directives by scope: session (this tab), user (saved, `/api/profile`),
-  orga (read-only, none yet). Saved, they are applied to the assistant and
-  written to `~/.session-config/`.
+- **Accueil**: greeting, three cards (machine → Réglages › Machine,
+  connections ready/to complete → Connexions, secrets and who holds the key
+  → Moi), a "Pour bien démarrer" checklist whose steps open the right
+  section (account → Moi, Baloo's key → Assistant, a mailbox → Connexions
+  with Courrier open, GitHub → Connexions), the spaces (open, or enable:
+  Connexions at that module).
+- **Réglages**: tabs on the left (on top in a window under 900 px), each
+  with a hint; the sidebar's account button opens Moi.
+  - **Moi**: *Compte* (create an account / sign in, or signed in + sign
+    out); *Langue* (Français / English, reloads); *Sécurité*: who holds the
+    key, in plain words; "Garder ma clé moi-même" asks a confirmation, then
+    shows the new key once (download, "Je l'ai gardée"); held by the user:
+    "Confier ma clé au serveur", "Se souvenir sur cet appareil (passkey)";
+    a locked key can be given here (text or passkey); the number of
+    secrets; *Clé SSH* (the public key, copy).
+  - **Machine**: *Taille*: Petite / Normale / Grande (shell/src/machine.rs:
+    normal = the device's default, small = at most 2 CPUs and 1 GiB, large =
+    all this device allows), "Avancé" shows the exact sliders (CPUs, memory,
+    disk when kept); *Ce qui est gardé*: keep my changes / throwaway
+    session (blocked with the reason when this browser cannot keep), "Effacer
+    mes changements…" (a confirmation; erases at the next start only);
+    *Au démarrage*: Bureau or code (saved at once). As soon as the choice
+    differs from what is saved or from the running machine, a bar says it
+    applies at the next start, with "Garder pour le prochain démarrage" and
+    "Redémarrer pour appliquer".
+  - **Assistant**: the personality (Baloo, Sobre, Mentor, Express), the
+    directives by scope: session (this tab), user (saved, `/api/profile`),
+    orga (read-only, none yet), applied to the assistant and written to
+    `~/.session-config/`; *Modèle*: the assistant module's form (engine,
+    model, the Anthropic key in the vault) with its own "Enregistrer".
+  - **Connexions**: the catalogue's modules (but the assistant's) as cards
+    with a status chip (Prêt / À compléter / Désactivé); a card opens a
+    detail panel: a switch, its fields (or its instances, with "Ajouter"),
+    its secrets (set or not, never shown; "Garder" writes to the vault);
+    "Enregistrer" saves the configuration. Then GitHub (device flow, the
+    code shown big).
 - **Admin** (admins only): the users; "Configure" acts as one for an hour
   (accounts.md), with a banner and "Return to my account".
-- **Accueil**: greeting, three cards (machine, modules ready/to complete,
-  secrets and who holds the key), a "Pour bien démarrer" checklist (account,
-  assistant key, a mailbox, GitHub), the spaces (open or enable).
-- **Modules**: the catalogue as cards with a status chip (Prêt / À
-  compléter / Désactivé); a module opens a detail panel: a switch, its fields
-  (or its instances, with "Ajouter"), its secrets (set or not, never shown;
-  "Garder" writes to the vault). "Enregistrer" saves the configuration.
-- **Compte**: identity (create an account / sign in, or signed in + sign
-  out), the vault (who holds the key; changing it is in the boot menu), the
-  SSH public key (copy), GitHub (device flow, the code shown big).
 - **Spaces**: what each will do, an example request for Baloo, a link to
-  the module's settings.
-- **Baloo**: `AgentView` re-themed through its `--vscode-*` variables;
-  collapsible.
+  the connection's settings.
+- **Baloo**: in the window manager, his own window (window-manager.md). Out
+  of it, `AgentView` in a collapsible panel, or expanded (⤢), remembered
+  (`nixontab.assist.wide`).
 
 ### Look
 
 Light or dark with the system, system-ui font, cards with soft shadows, the
-NixOS blues as accent; below 1100 px the sidebar keeps its icons and the
-assistant folds.
+NixOS blues as accent; big radio-like cards for choices. The Bureau follows
+its window's width (container queries): under 1100 px the sidebar keeps its
+icons; under 900 px Réglages' tabs go on top; under 640 px the choices stack.
 
 ## Dependencies
 
 - **Accounts**, **Modules**, **Vault**, **SSH agent**, **GitHub**,
-  **Assistant**, **Boot menu** (interface choice).
+  **Assistant**, **Boot menu** (the same machine settings, `rememberSettings`),
+  **VM runtime** (`preparedMachine`, `PENDING_KEY`), **Window manager**.
 
 ## Known problems
 
 - The spaces (Courrier, Compta, Sites) are placeholders.
 - The assistant (page agent) gets the vault's `llm/anthropic` when the
   Assistant module is on (a test setup; later a key per user/organisation).
-- Changing who holds the key is only in the boot menu.
+- Machine settings live in this browser (localStorage), not with the
+  account, although the page says Réglages "follow you": only Moi's account,
+  Assistant and Connexions are on the server.
+- The sliders' notes (bounds, free storage) come from vm.ts in English.
+- "Redémarrer pour appliquer" ends the running programs (a boot, not a
+  resume): said in the bar, not asked again.
+- On a phone (window manager ≤ 720 px) the sidebar is stacked above the page
+  (`.wm.phone .desk` in wm.css), taking a third of the screen.
 
 ## TODO
 
+- Machine settings with the user's profile on the server (one versioned
+  settings schema, ux-overhaul.md proposal 1), localStorage as a cache.
+- Moi: passkeys and devices (sessions) list; change the password.
+- Connexions: providers by type (phase 3, module-architecture.md), "Test
+  the connection", secrets by their meaning.
 - The spaces themselves (mail list, sites with preview and publish, doli).
-- The assistant from the vault and with Baloo's persona.
-- A secrets page (list, delete, access log); i18n.
 
 ## Tests
 
-### Covered (ad-hoc Chromium)
+### Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
 
-- Home renders, the assistant panel mounts (agent view), no JS error.
-- Modules: Courrier enabled, a mailbox filled in, its password saved to the
-  vault ("enregistré"), saved; its chip turns "Prêt" and the Courrier space
-  appears in the sidebar.
-- Compte: create an account; the SSH public key is shown.
-- Another browser context (dark mode): sign in → reload → "Bonjour, <name>"
-  and the same module configuration.
+- Réglages: the four tabs; the sidebar Accueil / spaces / Réglages.
+- Moi: create an account (toast, "Connecté en tant que"); sign out → who
+  screen → guest → sign in again from Moi; English → reload → "Me / Machine /
+  Assistant / Connections".
+- Machine: presets on this device (2/1, 4/2, 12/4), Petite → the bar "Pas
+  encore appliqué", "Garder pour le prochain démarrage" → remembered
+  (`{cpus: 2, memoryMiB: 1024, …}`); the interface at startup saved; the
+  erase confirmation; "Redémarrer pour appliquer" → reload without the who
+  screen, the machine runs with 2 CPUs (`nproc` = 2), 1 GiB.
+- Assistant: a user and a session directive added and listed; the model card.
+- Connexions: Courrier enabled, a mailbox (id, address) and its password
+  saved, configuration saved; the Courrier space appears in the sidebar.
+- Home: the GitHub step opens Connexions, the machine card opens Machine.
+- 1440×900 and 700×900 (phone mode), 1000×820; no page error.
 - `tests/ui-smoke.mjs` runs the code interface (`?ui=code`).
 
 ### Not covered
 
-- The assistant panel end to end; GitHub with a real client id; small
-  screens; keyboard navigation; screen readers.
+- The key actions from Moi (held by me, passkey, back to the server, unlock)
+  in a browser; "Effacer mes changements" through a restart; GitHub with a
+  real client id; keyboard navigation of the tabs; screen readers.

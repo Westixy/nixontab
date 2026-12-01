@@ -114,7 +114,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotFound => write!(f, "not found"),
-            Error::BadName => write!(f, "bad secret name (a-z 0-9 . _ - and /, at most 128)"),
+            Error::BadName => write!(f, "A secret name is a-z, 0-9, . _ - and /, 128 at most."),
             Error::WrongMode(m) => write!(f, "not possible while the key is held by the {}", match m { Mode::Server => "server", Mode::User => "user" }),
             Error::Invalid(m) => write!(f, "{m}"),
             Error::Io(e) => write!(f, "{e}"),
@@ -309,13 +309,13 @@ impl Store {
     pub fn register(&self, user: &mut User, username: &str, password: &str) -> Result<()> {
         use argon2::password_hash::PasswordHasher;
         if user.username.is_some() {
-            return Err(Error::Invalid("this browser's user already has a name".into()));
+            return Err(Error::Invalid("This account already has a name.".into()));
         }
         if !valid_username(username) {
-            return Err(Error::Invalid("a username: 3 to 32 of a-z 0-9 . _ -".into()));
+            return Err(Error::Invalid("A username is 3 to 32 characters: a-z, 0-9, . _ -".into()));
         }
         if password.chars().count() < 10 {
-            return Err(Error::Invalid("a password of at least 10 characters".into()));
+            return Err(Error::Invalid("The password needs at least 10 characters.".into()));
         }
         let hash = argon2::Argon2::default()
             .hash_password(password.as_bytes())
@@ -326,7 +326,7 @@ impl Store {
         fs::create_dir_all(&by_name)?;
         match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(by_name.join(username)) {
             Ok(mut f) => f.write_all(user.id.as_bytes())?,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(Error::Invalid("this username is taken".into())),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(Error::Invalid("This username is taken.".into())),
             Err(e) => return Err(e.into()),
         }
         user.username = Some(username.to_owned());
@@ -339,7 +339,7 @@ impl Store {
     /// Sign in: a new token for this browser.
     pub fn login(&self, username: &str, password: &str) -> Result<(User, String)> {
         use argon2::password_hash::{PasswordVerifier, phc::PasswordHash};
-        let denied = || Error::Invalid("wrong username or password".into());
+        let denied = || Error::Invalid("Wrong username or password.".into());
         if !valid_username(username) {
             return Err(denied());
         }

@@ -1,37 +1,48 @@
 # Boot menu
 
 **Status:** working
-**Code:** `shell/src/splash.rs`, `ui/src/splash.css`, `ui/src/main.ts`, `ui/src/vm.ts` (`prepareVm`, `rememberSettings`)
+**Code:** `shell/src/splash.rs`, `shell/src/machine.rs`, `ui/src/splash.css`, `ui/src/main.ts`, `ui/src/vm.ts` (`prepareVm`, `rememberSettings`, `PENDING_KEY`)
 
 ## Index
 <!-- index -->
 - L23: TL;DR
-- L42: Technical documentation
-  - L44: Splash.configure(opts, actions)
-  - L56: Behaviour
-  - L72: The splash
-- L79: Dependencies
-- L84: Known problems
-- L88: TODO
-- L92: Tests
-  - L94: Covered (ad-hoc Chromium scripts, not in tests/ yet)
-  - L102: Covered (who)
-  - L109: Not covered
+- L53: Technical documentation
+  - L55: Splash.configure(opts, actions)
+  - L67: Behaviour
+  - L83: The splash
+- L90: Dependencies
+- L95: Known problems
+- L101: TODO
+- L105: Tests
+  - L107: Covered (ad-hoc Chromium scripts, not in tests/ yet)
+  - L115: Covered (who)
+  - L126: Not covered
 
 <!-- /index -->
 
 ## TL;DR
 
-**First, who is there** (`Splash.who()`): "Continue as <name>" (Enter), another
-account (sign in, or create the account: names this guest), a guest, or the
-machine settings. Meanwhile the known user's machine **starts behind the
-screen** (their saved session, else a boot, as the menu's default entry), so
-continuing is almost instant. Another account, a new guest, or other settings:
-the page reloads into that choice (`nixontab.boot.pending` in sessionStorage:
-no second question, no speculative boot); the machine started behind is
-terminated, not saved. No speculative boot when the key must be given first
-(locked vault) or with `?boot=menu`. `?boot=now` skips it all (tests).
+**First, who is there** (`Splash.who()`): "Continue as <name>" (or "Continue
+as a guest"; Enter), another account (sign in, or create the account: names
+this guest), a guest. Under it, **one line tells the machine that starts**:
+"Machine : normale · gardée · **Changer**" (the size in plain words, from the
+presets in shell/src/machine.rs, and whether the changes are kept);
+"Changer" opens the machine's settings below (the boot menu). When a saved
+session will resume, a small recovery link: "Un souci ? **Redémarrer à
+neuf**" boots instead of resuming (the files stay; erasing them is in the
+settings). Meanwhile the known user's machine **starts behind the screen**
+(their saved session, else a boot, as the menu's default entry), so
+continuing is almost instant. Another account, a new guest, other settings
+or a fresh start: the page reloads into that choice (`nixontab.boot.pending`
+in sessionStorage, `PENDING_KEY` in vm.ts: no second question, no speculative
+boot); the machine started behind is terminated, not saved. No speculative
+boot when the key must be given first (locked vault) or with `?boot=menu`.
+`?boot=now` skips it all (tests). The Bureau's Réglages › Machine sets the
+same settings for the next start (ui-user.md), and reloads through the same
+pending choice with "Redémarrer pour appliquer".
 
+The boot menu is no longer shown at every start: only through "Changer",
+`?boot=menu`, or when the key must be given before a saved session resumes.
 Before the boot, a boot-loader-like menu (Leptos): the entries (**Resume my
 session** / **Fresh boot**, ↑/↓), a 3 s countdown, Enter boots, any other key
 opens the settings: **Interface** (user / code), **Machine** (CPUs, memory),
@@ -83,7 +94,9 @@ focus. The boot clock starts after the menu.
 
 ## Known problems
 
-- The menu's strings are English while the Bureau is French.
+- The menu's knob notes are English (computed in vm.ts).
+- The who screen's line shows the size chosen, not a resumed session's own
+  size (a session resumes as it was saved).
 
 ## TODO
 
@@ -101,6 +114,10 @@ focus. The boot clock starts after the menu.
 
 ### Covered (who)
 
+- Chromium (/tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs): the line
+  "Machine : normale · gardée · Changer"; "Changer" opens the menu with its
+  settings, Enter boots; with a saved session, "Redémarrer à neuf" reloads
+  into a boot (not resumed).
 - Chromium (scratchpad who.mjs): a new visitor (form open, the machine booting
   behind, guest → Bureau in 1.4 s); a known user ("Continue as", Enter after
   the resume behind → Bureau in 1.4 s); unchanged settings: no reload; sign

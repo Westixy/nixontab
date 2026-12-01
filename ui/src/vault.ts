@@ -62,7 +62,8 @@ export class Vault {
     const r = await fetch(`api/${path}`, { ...init, headers, cache: 'no-store' })
     if (!r.ok) {
       const msg = await r.json().then((j) => j.error).catch(() => r.statusText)
-      throw new Error(`api/${path}: ${msg}`)
+      console.warn(`api/${path}: ${msg}`)
+      throw new Error(msg) // shown to the user (translated by the interface when known)
     }
     return r
   }

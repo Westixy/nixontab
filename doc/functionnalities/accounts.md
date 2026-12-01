@@ -7,13 +7,13 @@
 <!-- index -->
 - L20: TL;DR
 - L28: Technical documentation
-- L52: Dependencies
-- L57: Known problems
-- L65: TODO
-- L72: Tests
-  - L74: Covered
-  - L81: Covered (admin)
-  - L85: Not covered
+- L59: Dependencies
+- L64: Known problems
+- L72: TODO
+- L79: Tests
+  - L81: Covered
+  - L88: Covered (admin)
+  - L92: Not covered
 
 <!-- /index -->
 
@@ -35,6 +35,13 @@ data disk and saved session.
   is taken atomically (`<state>/by-name/<username>`, create_new).
 - `POST /api/account/login`: verifies argon2id, adds a token, returns it. One
   error message for both unknown user and wrong password; a 300 ms delay.
+- Admin names are **reserved**: registering one from the web is refused
+  ("This username is reserved."), so nobody can claim it first. An admin
+  account is made on the server: `NIXONTAB_PASSWORD=… nixontabd --state DIR
+  --create-user <name>` (or the password on stdin), then served with
+  `--admin <name>`.
+- Server errors are sentences ("Wrong username or password."); the page
+  shows them without the API route, translated when known (`tr_msg`, i18n.md).
 - Admins (`--admin <username>`, `NIXONTAB_ADMINS`): `GET /api/admin/users`
   (no secrets), `POST /api/admin/impersonate {id}` → a **1 h token** to act as
   the user, logged in both access logs ("impersonated by admin X"). The page

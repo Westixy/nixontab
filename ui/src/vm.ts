@@ -58,6 +58,20 @@ export interface Vm {
 }
 
 const HISTORY_MAX = 512 * 1024
+// Every worker the page starts (unkernel's CPUs, the agent…), so that leaving
+// the page can end them at once: Worker.terminate() is synchronous, while
+// kernel.stop() is not and the page is gone before it finishes. Left to the
+// browser, their memory (gigabytes of shared memory) was freed late, and the
+// next page's machine could crash the tab (out of memory). Wrapped before
+// unkernel is imported (prepareVm).
+const workers = new Set<Worker>()
+const NativeWorker = globalThis.Worker
+if (NativeWorker) {
+  globalThis.Worker = class extends NativeWorker {
+    constructor(url: string | URL, opts?: WorkerOptions) { super(url, opts); workers.add(this) }
+  } as typeof Worker
+}
+
 const BASH = '/run/current-system/sw/bin/bash'
 /** The guest's user: terminals, files and the assistant (root through sudo). */
 export const USER = 'user'
@@ -75,6 +89,12 @@ export const AS_USER = { user: USER, env: { PATH, SSH_AUTH_SOCK: '/run/nixontab-
 export const AS_ROOT = { user: 'root', env: { PATH } } as const
 const DISK_LOCK = 'nixontab-kwdata'
 const SETTINGS_KEY = 'nixontab.vm.settings'
+/**
+ * A choice the next load starts with (sessionStorage, read once by main.ts):
+ * who is already decided, the machine's settings (no question, no menu).
+ * Set by the startup screen and by the Bureau's "Restart to apply".
+ */
+export const PENDING_KEY = 'nixontab.boot.pending'
 /** The kernel's memory is wasm32: 4 GiB at most (a memory64 build would lift it). */
 const MEMORY_MAX_MIB = 4096
 
@@ -104,6 +124,9 @@ export interface Prepared {
   cmdline?: string
   /** This image and unkernel: what a saved session must have run. */
   image?: string
+  /** Where the image is (the site's guest/), and which kind: lean (no module enabled) or full. */
+  distro: string
+  variant: 'lean' | 'full'
   unkernelVersion?: string
   /** A saved session this machine can resume. */
   session: SessionMeta | null
@@ -127,11 +150,18 @@ export interface Prepared {
  */
 export async function prepareVm(): Promise<Prepared> {
   const url = new URL('vendor/unkernel/dist/web.mjs', document.baseURI).href
-  const [unkernel, manifest, vault] = await Promise.all([
+  const [unkernel, vault] = await Promise.all([
     import(/* @vite-ignore */ url),
-    fetch('guest/manifest.json').then((r) => r.json()).catch(() => null),
     Vault.open()
   ])
+  // Which machine: the lean one (NixOS's essentials and Nix) for a user with no
+  // module enabled, the full one otherwise (lean-image.md).
+  const enabled = await vault.modules()
+    .then((m) => Object.values(m as Record<string, any>).some((x) => x?.enabled === true))
+    .catch(() => false)
+  const variant: 'lean' | 'full' = enabled ? 'full' : 'lean'
+  const getManifest = (p: string) => fetch(p).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+  const manifest = (variant === 'lean' ? await getManifest('guest/manifest-lean.json') : null) ?? await getManifest('guest/manifest.json')
   const support = await unkernel.checkSupport()
   if (!support.ok) throw new Error(`this browser cannot run unkernel: ${support.problems.join(', ')}`)
 
@@ -202,11 +232,13 @@ export async function prepareVm(): Promise<Prepared> {
     session = null
   }
   const fmtMem = (m: number) => m >= 1024 ? `${+(m / 1024).toFixed(2)} GiB` : `${m} MiB`
-  return {
+  return (last = {
     unkernel,
     canKeep,
     cmdline: manifest?.cmdline,
     image: manifest?.image,
+    distro: manifest?.distro ?? 'guest/nixos.erofs',
+    variant: manifest?.distro === 'guest/lean.erofs' ? 'lean' : 'full',
     unkernelVersion: manifest?.unkernel,
     session,
     vault,
@@ -218,8 +250,12 @@ export async function prepareVm(): Promise<Prepared> {
       resume: session ? `saved ${ago(session.savedAt)} · ${session.cpus} CPUs · ${fmtMem(session.memoryMiB)}` : undefined,
       vault: { ...vault.state(), resumable: session != null }
     }
-  }
+  })
 }
+
+let last: Prepared | null = null
+/** What `prepareVm` found for this page: the bounds and the choice for the next start (the Bureau's Machine settings). */
+export function preparedMachine(): Prepared | null { return last }
 
 /** Keep (or forget) the boot menu's choice for the next boots. */
 export function rememberSettings(settings: Settings | null) {
@@ -257,7 +293,7 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
   const wisp = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/${grant ? `?grant=${grant}` : ''}`
   // The devices: the same for a boot and a resume (a restore needs the ones it was saved with).
   const devices = {
-    distro: new URL('guest/nixos.erofs', document.baseURI).href,
+    distro: new URL(prepared.distro, document.baseURI).href,
     disks: [persistence === 'opfs'
       ? { kind: 'data', template: 'bundled', backend: 'opfs', name: diskName(prepared), ...(settings.diskGiB ? { size: settings.diskGiB * GiB } : {}) }
       : { kind: 'data', template: 'bundled', mode: 'snapshot', snapshotLimit: -1 }], // throwaway: from the template
@@ -308,13 +344,27 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
     for (const cb of subs) cb(chunk)
   })
   // Flush the data disk when the tab goes away (writes are also flushed as they come).
-  addEventListener('pagehide', () => { void kernel.sync({ timeout: 2000 }) })
+  // Leaving the page (reload, another URL, closing): flush the data disk and
+  // stop the machine at once. Left to the browser, its memory (gigabytes of
+  // shared memory, its CPU workers) is freed late, and a reload that starts
+  // the next machine meanwhile could crash the tab (out of memory). Disk
+  // writes are flushed as they come; the save on hide rarely finishes during
+  // a reload anyway (the last saved session stays: it is written aside).
+  addEventListener('pagehide', (e) => {
+    if ((e as PageTransitionEvent).persisted) return // kept in the back/forward cache: it may come back
+    // The data disk's writes are flushed as they come: end the machine now.
+    // (Terminating the workers here too made reload crashes more frequent in
+    // headless Chromium, 4 in 6: kept out; see vm-runtime.md.)
+    void kernel.stop?.()
+  })
 
   const exec: Vm['exec'] = async (command, { cwd = HOME, timeoutMs = 120_000, maxOutput = 30_000 } = {}) => {
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), timeoutMs)
     try {
-      const r = await kernel.exec(BASH, ['-c', `exec 2>&1\n${command}`], { ...AS_USER, cwd, signal: abort.signal })
+      // The system environment (environment.variables: llm.internal for Claude Code, the SSH agent…),
+      // as a login shell would have it; kwtty only passes AS_USER's.
+      const r = await kernel.exec(BASH, ['-c', `exec 2>&1\n[ -r /etc/set-environment ] && . /etc/set-environment\n${command}`], { ...AS_USER, cwd, signal: abort.signal })
       let output = r.stdout
       if (output.length > maxOutput) {
         const half = Math.floor(maxOutput / 2)

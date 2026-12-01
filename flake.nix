@@ -27,12 +27,18 @@
         cp ${./nix/guest-etc.nix} $out/nix/guest-etc.nix
         cp ${./nix/persist.nix} $out/nix/persist.nix
         cp ${./nix/secrets.nix} $out/nix/secrets.nix
+        cp ${./nix/ironclaw.nix} $out/nix/ironclaw.nix
+        cp ${./nix/full.nix} $out/nix/full.nix
         cat > $out/flake.nix <<'EOF'
         {
           description = "nixontab guest: this machine's configuration";
           inputs.nixpkgs.url = "github:NixOS/nixpkgs/${nixpkgs.rev}";
           outputs = { nixpkgs, ... }: {
             nixosConfigurations.nixontab = nixpkgs.lib.nixosSystem {
+              modules = [ ./nix/full.nix ];
+            };
+            # The lean machine (no module enabled): NixOS's essentials and Nix.
+            nixosConfigurations.lean = nixpkgs.lib.nixosSystem {
               modules = [ ./nix/guest.nix ];
             };
           };
@@ -40,7 +46,11 @@
         EOF
       '';
 
+      # The full machine (modules enabled) and the lean one (none): lean-image.md.
       guest = nixpkgs.lib.nixosSystem {
+        modules = [ ./nix/full.nix { nixontab.configSource = guestFlake; } ];
+      };
+      guestLean = nixpkgs.lib.nixosSystem {
         modules = [ ./nix/guest.nix { nixontab.configSource = guestFlake; } ];
       };
       toplevel = guest.config.system.build.toplevel;
@@ -48,6 +58,7 @@
     in
     {
       nixosConfigurations.guest = guest;
+      nixosConfigurations.guest-lean = guestLean;
 
       packages.${system} = rec {
         inherit toplevel;
@@ -55,6 +66,7 @@
         # aarch64 derivations (the image's /bin/sh) build here through binfmt,
         # or come from the cache.
         image = pkgs.callPackage ./nix/image.nix { nixos = guest; };
+        image-lean = pkgs.callPackage ./nix/image.nix { nixos = guestLean; };
         # Test fixture (tests/session.mjs): the next release of the image, one
         # more package, booted on a data disk the current one wrote.
         image-next = pkgs.callPackage ./nix/image.nix {
@@ -66,7 +78,7 @@
         shell = wasmCrate { pname = "nixontab-shell"; src = ./shell; wasmName = "nixontab_shell"; };
         ui = pkgs.callPackage ./nix/ui.nix { };
         server = pkgs.callPackage ./nix/server.nix { };
-        site = pkgs.callPackage ./nix/site.nix { inherit unkernel image agent shell ui; };
+        site = pkgs.callPackage ./nix/site.nix { inherit unkernel image agent shell ui; imageLean = image-lean; };
         default = site;
       };
 

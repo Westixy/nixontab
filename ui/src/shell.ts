@@ -25,13 +25,20 @@ export interface SplashHandle {
   /** The boot menu: resolves when the countdown ends or the user boots. */
   configure(opts: Prepared['menu'] & { seconds: number; ui: Interface }, actions: KeyActions): Promise<Settings & { remember: boolean; ui: Interface }>
   /** Who is there, before the boot menu: "continue" or "settings" (the boot menu). */
-  who(opts: { username: string | null }, actions: WhoActions): Promise<'continue' | 'settings'>
+  who(opts: { username: string | null; machine?: { cpus: unknown; memoryMiB: unknown; keep: boolean; resume: boolean } }, actions: WhoActions): Promise<'continue' | 'settings' | 'fresh'>
   step(id: string): void
   log(bytes: Uint8Array): void
   done(): void
   fail(message: string): void
 }
 export interface AgentViewHandle { dispose(): void }
+/** The Bureau (shell/src/desk.rs). */
+export interface DeskViewHandle {
+  /** Réglages at a section; with `module`, Connexions at that module (e.g. "mail"). */
+  showSettings(section: SettingsSection, module?: string): void
+  showHome(): void
+}
+export type SettingsSection = 'me' | 'machine' | 'assistant' | 'connections'
 export interface Bridge {
   call(method: string, params: unknown): Promise<unknown>
   onEvent(cb: (kind: string, data: unknown) => void): () => void
@@ -42,7 +49,7 @@ export interface Shell {
   Splash: new (parent: HTMLElement) => SplashHandle
   AgentView: new (parent: HTMLElement, bridge: Bridge) => AgentViewHandle
   /** The user interface (Bureau): see desk.ts for its bridge. */
-  DeskView: new (parent: HTMLElement, bridge: unknown) => unknown
+  DeskView: new (parent: HTMLElement, bridge: unknown) => DeskViewHandle
 }
 
 export async function loadShell(): Promise<Shell> {

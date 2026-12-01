@@ -117,3 +117,24 @@ Next:
 - Reach the guest's servers from the page (a port proxy over `vm.fetch`/`connect`).
 - Server side: the same image under Bun (`createKernel` in Node mode) for remote sessions.
 - Per-user configs built on a server, binary cache, remote `nix develop`.
+
+
+# Manual todos:
+
+- Rectification sur l'objectif du projet:
+
+ - Un assistant pour des users non technique qui leur permet de gerer des petits serveur http et faire leur gestion de mail et compta pepouse.
+ - Un admin peut leur preconfigurer leur compte
+ - en gros, baloo c'est leur secretaire compta double d'un webmaster et inge secu
+ - On prend l'utilisateur par la main. On l'aide a configurer ce qu'il a besoin et on le carresse dans le sens du poil
+
+- Definir une tarification
+- ajouter un system de backup securise
+- definir un system de deployment
+- Ajoute un system de scheduler pour les action repetitives, a executer cote serveur
+- rendre le chatbot fonctionnel avec les directives et directives de modules
+- ameliorer la gestion des secrets, on doit pouvoir mettre des fichiers en tant que secret, des variables d'environmente
+- ajoute un system de reload via l interface sans completement redemarrer l'os
+- ameliorer les snapshots, ne prendre que les configs/secrets qui permettent de recreer la session + le contenu de travail courrant, pas le nix store ni des fichier en dehors du workspace lie aux modules ou aux taches en cours
+
+- un outil pour lancer la flakeBOM+audit au run, et peut-etr un moyen d'ouvrir un navigateur / iframe du localhost de la machine, pour avoir un rendu d'une webapp in VM 

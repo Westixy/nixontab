@@ -7,12 +7,17 @@ import './desk.css'
 import { refreshSession, rememberInterface, savedInterface, startDesk, type Interface } from './desk'
 import { lang } from './i18n'
 import { createHost } from './rpc.js'
-import { prepareVm, rememberSettings, startVm, type Settings, type Vm } from './vm'
+import { PENDING_KEY, prepareVm, rememberSettings, startVm, type Settings, type Vm } from './vm'
 import { loadShell } from './shell'
+import { WindowManager } from './wm'
+import { mountForest } from './forest'
+import './wm.css'
 
 const shell = await loadShell()
 shell.setLanguage(lang()) // the components' strings (shell/src/i18n.rs)
 const splash = new shell.Splash(document.body)
+// The splash sits on the desktop's forest: the same scene the desktop shows after it.
+{ const el = document.getElementById('splash'); if (el) mountForest(el) }
 
 // First the splash asks who is there; meanwhile the machine of the user this
 // browser knows starts behind it (their saved session, else a boot, as the
@@ -20,7 +25,6 @@ const splash = new shell.Splash(document.body)
 // other machine settings: the page reloads into that choice (PENDING_KEY).
 // ?boot=now skips the questions (the default entry); ?boot=menu opens the
 // machine's settings at once.
-const PENDING_KEY = 'nixontab.boot.pending'
 type Pending = { who: 'done'; settings?: Settings; ui?: Interface }
 let pending: Pending | null = null
 try { pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null'); sessionStorage.removeItem(PENDING_KEY) } catch {}
@@ -56,7 +60,10 @@ let leaving = false
 function reloadInto(p: Pending, early: Promise<Vm> | null): Promise<never> {
   leaving = true
   sessionStorage.setItem(PENDING_KEY, JSON.stringify(p))
-  void early?.then((vm) => (vm.kernel as any).terminate?.()).finally(() => location.reload())
+  // Ask the machine started behind to stop, without waiting for it: a machine
+  // still resuming a session may not answer, and the reload would never come.
+  void early?.then((vm) => { void (vm.kernel as any).stop?.() }).catch(() => {}).finally(() => location.reload())
+  setTimeout(() => location.reload(), 1500) // whatever the machine does
   if (!early) location.reload()
   return new Promise<never>(() => {}) // the page goes away
 }
@@ -95,15 +102,28 @@ if (param !== 'now' && !pending?.settings) {
   // The known user's machine starts now, unless the key must be given first
   // (a saved session to decrypt) or the settings are asked for.
   if (param !== 'menu' && vault.unlocked) early = launch(settings)
-  let next = pending?.who === 'done' ? 'continue' : 'ask'
+  // ?boot=menu: the machine's settings at once (who is there is not asked).
+  let next = param === 'menu' ? 'settings' : pending?.who === 'done' ? 'continue' : 'ask'
   if (next === 'ask') {
-    next = await splash.who({ username: vault.account.username }, {
+    // One line tells the machine that starts ("Machine: normal · kept · Change").
+    const machine = {
+      cpus: { ...prepared.menu.cpus, value: settings.cpus },
+      memoryMiB: { ...prepared.menu.memoryMiB, value: settings.memoryMiB },
+      keep: settings.keep && prepared.canKeep,
+      resume: !!settings.resume
+    }
+    next = await splash.who({ username: vault.account.username, machine }, {
       login: async (u: string, p: string) => { await vault.login(u, p); await reloadInto({ who: 'done', ui }, early) },
       register: (u: string, p: string) => vault.register(u, p), // the same user, named: their machine goes on
       guest: async () => { await vault.logout(); await reloadInto({ who: 'done', ui }, early) }
     })
   }
-  if (next === 'settings' || !early) {
+  // "Fresh start": boot instead of resuming the saved session (the files stay).
+  if (next === 'fresh') {
+    const fresh = { ...settings, resume: false }
+    if (early && settings.resume) await reloadInto({ who: 'done', settings: fresh, ui }, early)
+    settings = fresh
+  } else if (next === 'settings' || !early) {
     const chosen = await bootMenu(next === 'settings' || param === 'menu' ? 0 : 3)
     if (early && !same(settings, chosen)) await reloadInto({ who: 'done', settings: chosen, ui }, early)
     settings = chosen
@@ -120,39 +140,48 @@ const agentBridge = {
   call: (method: string, params: unknown) => host.handle(method, params),
   onEvent: (cb: (kind: string, data: unknown) => void) => host.onAgentEvent(cb)
 }
-// Both interfaces live side by side on the same VM: switching only shows one
-// and hides the other (each is mounted the first time it is shown).
+// The window manager (wm.ts): the Bureau is the default window; the code
+// editor and Baloo are windows too, on the same VM (nothing reloads).
 const container = document.getElementById('workbench')!
-const panes = { user: document.createElement('div'), code: document.createElement('div') }
-for (const p of Object.values(panes)) { p.className = 'nx-pane'; p.hidden = true; container.append(p) }
-const back = Object.assign(document.createElement('button'), {
-  className: 'nx-back-to-user',
-  textContent: lang() === 'fr' ? '↩ Bureau' : '↩ Desk',
-  title: lang() === 'fr' ? 'Revenir à l\'interface utilisateur' : 'Back to the user interface',
-  hidden: true
+const wm = new WindowManager(container)
+// Why the changes are not kept although they were meant to be (another tab, a private window).
+const keepBlocked = vm.persistence === 'memory' && settings.keep ? prepared.menu.keepBlocked : undefined
+const ctx = {
+  vm, vault: prepared.vault, settings, ui, image: prepared.image, agentBridge, keepBlocked,
+  // The Bureau's "Code" button and its Baloo panel are windows here.
+  switchUi: (u: 'user' | 'code') => void wm.open(u === 'code' ? 'code' : 'bureau'),
+  inWindowManager: true
+}
+const fr = lang() === 'fr'
+wm.register({
+  id: 'bureau', title: 'Wizard', closable: false,
+  // A lean machine (no module enabled yet): the Wizard opens on Réglages ›
+  // Connexions, where the user adds what they need (lean-image.md).
+  mount: (body) => { startDesk(body, shell, { ...ctx, ui: 'user', ...(prepared.variant === 'lean' ? { startSettings: { section: 'connections' as const } } : {}) }) }
+}, true)
+wm.register({
+  id: 'baloo', title: 'Baloo', dock: true,
+  mount: (body) => { body.classList.add('nx-agent-host'); 
+    // Kept reachable for the page's life: wasm-bindgen frees (and unmounts) a view JS drops.
+    ;(window as any).nixontab.balooView = new shell.AgentView(body, agentBridge) }
+}, true)
+wm.register({
+  id: 'terminal', title: fr ? 'Terminal' : 'Terminal', glass: true,
+  mount: (body) => import('./term').then(({ mountTerminal }) => mountTerminal(body, vm))
 })
-document.body.append(back)
-const ctx = { vm, vault: prepared.vault, settings, ui, image: prepared.image, agentBridge, switchUi: (u: 'user' | 'code') => void showUi(u) }
-const mounted: Partial<Record<'user' | 'code', Promise<void>>> = {}
-function mount(u: 'user' | 'code'): Promise<void> {
-  return (mounted[u] ??= u === 'code'
-    ? import('./workbench').then(({ startWorkbench }) => startWorkbench(panes.code, vm, { mountAgent: (el) => new shell.AgentView(el, agentBridge) }))
-    : Promise.resolve(void startDesk(panes.user, shell, { ...ctx, ui: 'user' })))
-}
-async function showUi(u: 'user' | 'code'): Promise<void> {
-  rememberInterface(u)
-  ctx.ui = u
-  panes.user.hidden = u !== 'user'
-  panes.code.hidden = u !== 'code'
-  back.hidden = u !== 'code'
-  await mount(u)
-  // The workbench lays itself out on resize; it was measured hidden.
-  window.dispatchEvent(new Event('resize'))
-  // ~/.session-config/ says which interface is in use; the Bureau refreshes itself.
-  if (u === 'code') void refreshSession(ctx).catch(() => {})
-}
-back.addEventListener('click', () => void showUi('user'))
-const workbench = showUi(ui).catch((e) => { splash.fail(`Interface failed: ${e.message}`); throw e })
+wm.register({
+  id: 'monitor', title: fr ? 'Moniteur' : 'Monitor', glass: true,
+  mount: (body) => import('./monitor').then(({ mountMonitor }) => mountMonitor(body, vm))
+})
+wm.register({
+  id: 'code', title: fr ? 'Code' : 'Code',
+  mount: (body) => import('./workbench')
+    .then(({ startWorkbench }) => startWorkbench(body, vm, { mountAgent: (el) => new shell.AgentView(el, agentBridge) }))
+    .then(() => { ctx.ui = 'code'; rememberInterface('code'); void refreshSession(ctx).catch(() => {}) })
+}, ui === 'code')
+void vm.booted.then(() => wm.setState(vm.persistence === 'memory' ? 'throwaway' : 'ready'))
+;(window as any).nixontab.wm = wm
+const workbench = ui === 'code' ? wm.open('code') : Promise.resolve()
 
 await Promise.all([vm.booted, workbench])
 splash.done()
