@@ -3,7 +3,7 @@
 **Status:** planned (configuration saved; no space yet)
 **Type:** `website`
 **Scope:** user
-**Code:** catalogue `sites`, the Bureau's Sites space (placeholder)
+**Code:** `ui/public/modules/mowgli/website/module.json` (legacy id `sites`), the Bureau's Sites space (`view_space` in `shell/src/desk.rs`: a placeholder)
 
 ## Index
 <!-- index -->

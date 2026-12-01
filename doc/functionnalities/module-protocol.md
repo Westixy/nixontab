@@ -10,14 +10,14 @@
   - L38: The manifest (`module.json`)
   - L96: Applying a configuration: rebuilding the VM
   - L124: The base directive: the protocol
-  - L148: Directives and personalities
-  - L171: The session-config tree (`~/.session-config/`)
-- L194: Dependencies
-- L201: Known problems
-- L208: TODO
-- L227: Tests
-  - L229: Covered
-  - L237: Not covered
+  - L149: Directives and personalities
+  - L172: The session-config tree (`~/.session-config/`)
+- L195: Dependencies
+- L202: Known problems
+- L209: TODO
+- L228: Tests
+  - L230: Covered
+  - L238: Not covered
 
 <!-- /index -->
 
@@ -132,7 +132,8 @@ organised, so the agent is useful from its first message:
    `directives/`; precedence (base and orga policy cannot be overridden); never
    edit the tree (regenerated), send the user to the Bureau.
 2. **Modules** are the way to services; a missing module or secret: say which,
-   and where to fill it in (Bureau → Modules), no workaround.
+   and where to fill it in (the Wizard → Réglages → Connexions, as
+   `ui/src/protocol.ts` says), no workaround.
 3. **Secrets**: never asked for, printed or written; `nixontab-secret` refusing
    a shell is on purpose; git and SSH go through the helper and the page's agent.
 4. **Effects**: read/draft freely, write and say so, external only after a

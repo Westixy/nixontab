@@ -1,4 +1,4 @@
-# nixontab: modules
+# Mowgli (formerly nixontab): modules
 
 A **module** is a functionality the user adds to their machine (an assistant,
 a mail account, a git forge, an accounting…). Each has its own page here,
@@ -29,19 +29,19 @@ numbers**, **TL;DR**, **parameters**, technical documentation,
 
 ## Types
 
-| Type | Gives | Used by |
-|---|---|---|
-| `secret` | one value in the vault, delivered to the programs declared for it | most modules (passwords, tokens) |
-| `llm-provider` | an LLM API with the user's key, `llm.internal` in the VM | `agent` |
-| `agent` | an assistant acting on the machine | the Bureau |
-| `mail-account` | a mailbox (read, draft, send) | `agent` (Baloo), the Courrier space |
-| `ssh-identity` | an SSH key; signs from the page, never enters the VM | `git-provider`, `deploy-target` |
-| `git-provider` | access to git repositories (https token or SSH) | `website` |
-| `git-forge` | a forge's API (repositories, pages, pull requests) | `website` |
-| `deploy-target` | somewhere to publish files (FTP, SSH/rsync) | `website` |
-| `website` | a site: edit, preview, publish | the Sites space |
-| `accounting` | clients, time, invoices, payments | `agent`, the Compta space |
-| `mcp` | an MCP server's tools for the agent | `agent` |
+| Type | Manifest `type` (D1 vocabulary) | Gives | Used by |
+|---|---|---|---|
+| `secret` | `secret` | one value in the vault, delivered to the programs declared for it | most modules (passwords, tokens) |
+| `llm-provider` | `ai` | an LLM API with the user's key, `llm.internal` in the VM | `agent` |
+| `agent` | `kind: agent` | an assistant acting on the machine | the Bureau |
+| `mail-account` | `mail` | a mailbox (read, draft, send) | `agent` (Baloo), the Courrier space |
+| `ssh-identity` | `ssh` | an SSH key; signs from the page, never enters the VM | `git-provider`, `deploy-target` |
+| `git-provider` | `gitforge` | access to git repositories (https token or SSH) | `website` |
+| `git-forge` | `gitforge` | a forge's API (repositories, pages, pull requests) | `website` |
+| `deploy-target` | `host` | somewhere to publish files (FTP, SSH/rsync) | `website` |
+| `website` | `website` (`kind: project`) | a site: edit, preview, publish | the Sites space |
+| `accounting` | `accounting` | clients, time, invoices, payments | `agent`, the Compta space |
+| `mcp` | `mcp` | an MCP server's tools for the agent | `agent` |
 
 ## Modules
 
@@ -60,11 +60,19 @@ numbers**, **TL;DR**, **parameters**, technical documentation,
 | Website | `website` | user | planned | [website.md](website.md) |
 | Dolibarr | `accounting` | user (orga planned) | planned | [accounting-dolibarr.md](accounting-dolibarr.md) |
 | MCP server | `mcp` | user / orga | planned | [mcp-server.md](mcp-server.md) |
-| My secrets | `secret` | user | working | [guest-secrets.md](../functionnalities/guest-secrets.md) (files and environment variables) |
+| My secrets | `secret` | user | working | [my-secrets.md](my-secrets.md) (files and environment variables) |
 
 Today's catalogue (one format 2 manifest per module, `ui/public/modules/mowgli/<name>/module.json`:
-`mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website`) is typed
+`mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website`, `mowgli/secrets`: five modules) is typed
 (`kind`, `type`, typed params) but not yet split into providers and projects (the
 assistant still holds the Anthropic key, the website its FTP host); the split is a TODO of
 [modules.md](../functionnalities/modules.md#todo), planned in
 [module-marketplace.md](../functionnalities/module-marketplace.md) (format 2, one vocabulary of types).
+
+The manifests use the D1 vocabulary (the second column of the Types table;
+module-marketplace.md, A3); these pages keep their original type names.
+Which page documents each catalogue module: `mowgli/assistant` → [agent-baloo.md](agent-baloo.md)
+(engine `claude`) or [agent-ironclaw.md](agent-ironclaw.md) (engine `ironclaw`) with
+[llm-anthropic.md](llm-anthropic.md) (its key); `mowgli/himalaya` → [mail-account.md](mail-account.md);
+`mowgli/dolibarr` → [accounting-dolibarr.md](accounting-dolibarr.md); `mowgli/website` →
+[website.md](website.md) + [deploy-target.md](deploy-target.md); `mowgli/secrets` → [my-secrets.md](my-secrets.md).

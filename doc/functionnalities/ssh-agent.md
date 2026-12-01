@@ -36,7 +36,7 @@ through it; the private key never enters the VM.
 - First use: `generateKey('Ed25519', extractable)`, PKCS#8 + raw public key
   stored in the vault, then imported non-extractable.
 - The public key (authorized_keys format): `vm.ssh.publicKey()`, shown in
-  the Bureau's Compte page.
+  the Bureau's Réglages › Moi page (*Clé SSH*).
 
 ## Dependencies
 

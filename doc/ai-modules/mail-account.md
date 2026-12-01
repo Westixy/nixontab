@@ -3,7 +3,7 @@
 **Status:** working (tested against a local IMAP/SMTP server)
 **Type:** `mail-account`
 **Scope:** user
-**Code:** catalogue `mail`, `ui/src/sessionconfig.ts` (`homeFiles`: himalaya's config), `nix/secrets.nix` (himalaya, `"mail/*"`)
+**Code:** `ui/public/modules/mowgli/himalaya/module.json` (legacy id `mail`), `shell/src/desk.rs` (`view_courrier`: the Courrier space), `ui/src/desk.ts` (`mailList`, `mailRead`), `ui/src/sessionconfig.ts` (`homeFiles`: himalaya's config), `nix/secrets.nix` (himalaya, `"mail/*"`)
 
 ## Index
 <!-- index -->

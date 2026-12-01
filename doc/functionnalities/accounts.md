@@ -1,7 +1,7 @@
 # Accounts
 
 **Status:** partial (no SSO, no password reset, no rate limit)
-**Code:** `server/src/secrets.rs` (`create_user`, `auth`, `register`, `login`, `logout`), `server/src/api.rs`, `ui/src/vault.ts`, `shell/src/desk.rs` (Compte page)
+**Code:** `server/src/secrets.rs` (`create_user`, `auth`, `register`, `login`, `logout`), `server/src/api.rs`, `ui/src/vault.ts`, `shell/src/desk.rs` (`view_me`: Réglages › Moi)
 
 ## Index
 <!-- index -->
@@ -59,7 +59,7 @@ data disk and saved session.
 ## Dependencies
 
 - **Vault** (each user's key), **Persistence** / **Suspend and resume**
-  (per-user disk and session), **User interface** (the Compte page).
+  (per-user disk and session), **User interface** (Réglages › Moi).
 
 ## Known problems
 

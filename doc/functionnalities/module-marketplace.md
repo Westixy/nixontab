@@ -366,7 +366,7 @@ account"), or by the user if the admin allowed it for them.
 | Phase | Content | Needs |
 |---|---|---|
 | **M0** (done) | A1: one manifest per built-in module, schema, loader, test; same behaviour | none |
-| **M1** (in progress) | A2–A4: format 2, the vocabulary, typed params, the adapter (**done**: the four built-ins as `mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website`, each with `kind`, `type`, `keywords`, `runs`, `network`, secrets' `consumers`, `when`); **left**: split the built-ins into providers/projects (assistant → `ai` anthropic + agent; website → project + `host` + `gitforge`), the server's checks of typed values (A4) | D1 |
+| **M1** (in progress) | A2–A4: format 2, the vocabulary, typed params, the adapter (**done**: the four built-ins as `mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website` (a fifth, `mowgli/secrets` "My secrets", added later on 2026-12-01), each with `kind`, `type`, `keywords`, `runs`, `network`, secrets' `consumers`, `when`); **left**: split the built-ins into providers/projects (assistant → `ai` anthropic + agent; website → project + `host` + `gitforge`) (the server's checks of typed values, A4, are done: `check_value` in server/src/catalog.rs) | D1 |
 | **M2** (done, but the split) | A5–A6: `/api/catalog`, server validation, configuration v2 and its migration | M1, D8 (rename window) |
 | **M3** (marketplace MVP) | Catalogue screen (browse, search, details), built-in + one curated registry, **runtime-only** modules, `providers.lock`, install/remove | M2, D2, D3 |
 | **M4** | image modules from the registry (per-user image builds), BOM/audit shown, the page's allowlist from the lock (A7) | per-user images (module-protocol.md), D6, D7 |

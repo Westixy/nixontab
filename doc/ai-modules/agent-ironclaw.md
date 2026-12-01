@@ -3,7 +3,7 @@
 **Status:** partial (its WebUI is Baloo's window when the assistant's engine is IronClaw; Baloo's persona not handed to it yet)
 **Type:** `agent`
 **Scope:** user
-**Code:** none yet
+**Code:** `nix/ironclaw.nix` (the package, `ironclaw serve`), `ui/src/ironclaw.ts` (start it, its login), `ui/src/main.ts` (Baloo's window), `ui/src/portproxy.ts`, `server/src/proxy.rs` (framing for the user's page); the engine is the `engine` param of `mowgli/assistant`
 
 ## Index
 <!-- index -->

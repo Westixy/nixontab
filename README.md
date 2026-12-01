@@ -7,6 +7,8 @@ The whole system is declared in Nix: one configuration, built into a static site
 
 > Status: proof of concept. Works end to end in Chromium and headless under Bun; see *Status* below.
 >
+> **New here: [doc/getting-started.md](doc/getting-started.md)** (run, develop, test, deploy, glossary).
+>
 > **Functionalities, one page each (status, TL;DR, technical doc, dependencies, known
 > problems, TODO, test coverage): [doc/functionnalities/](doc/functionnalities/index.md).**
 
@@ -21,8 +23,8 @@ The whole system is declared in Nix: one configuration, built into a static site
     changes, the store's database is rebuilt: the new system, plus your paths whose
     closure is still there);
   - everything else of the root is throwaway; secrets are meant for `/run`.
-- **Suspend and resume**: when the tab is hidden, the running machine is saved (~200 MiB in
-  OPFS, under a second); the next visit resumes it in ~3 s instead of a ~15 s boot
+- **Suspend and resume**: when the tab is hidden, the running machine is saved (gzip'd then
+  age-encrypted, ~30 MiB in OPFS, ~3 s); the next visit resumes it in a few seconds instead of a ~15 s boot
   (processes, terminals' shells and all). A save is only resumed with the very disk it was
   taken with: if the disk changed since, it boots instead.
 - **A user**: `user` (uid 1000, passwordless sudo); terminals, files and the assistant run
@@ -45,7 +47,7 @@ The whole system is declared in Nix: one configuration, built into a static site
 - **Modules**: a catalogue (assistant, mail, compta, websites) the user configures once;
   the server will build their image from it.
 - **Workbench** ([monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api)):
-  explorer on the VM's filesystem (`nixontab:/root`, read/write through exec in the guest),
+  explorer on the VM's filesystem (`nixontab:/home/user`, read/write through exec in the guest),
   editor, terminals in the bottom panel (one real pty each, with resize), search.
 - **Agent** (left activity bar): a [Rig](https://github.com/0xPlaygrounds/rig) agent
   compiled to WebAssembly, running in a Web Worker. Tools: run a command in the VM,
@@ -84,10 +86,12 @@ host's `spawn()`/`exec()` over vsock: terminals, the explorer and the agent's to
 | `nix/image.nix` | system closure → unkernel distro image (erofs, zstd) |
 | `nix/unkernel.nix` | unkernel runtime, from npm |
 | `ui/` | the page: Vite + monaco-vscode-api, VM wiring (`vm.ts`), suspend/resume (`session.ts`), guest file system, terminals, host RPC |
-| `shell/` | Leptos components: splash, agent view |
+| `shell/` | Leptos components: splash and boot menu, the Bureau, agent view |
 | `agent/` | the agent (Rust + Rig → wasm32) |
-| `server/` | nixontabd: static site, WISP relay, LLM relay |
-| `tests/` | headless boot (Bun), agent (bogus and live keys), browser smoke test |
+| `server/` | nixontabd: static site, WISP relay, accounts and vault, modules API, settings, port proxy, LLM relay |
+| `tests/` | headless boot (Bun), session, agent (bogus and live keys), module catalogue and API, port proxy, and Chromium scenarios with the VM (see doc/getting-started.md) |
+| `tools/` | doc line indexes, French translation check, applying a module configuration |
+| `doc/` | getting-started.md, functionalities, modules |
 
 ## Tests
 
@@ -110,7 +114,7 @@ indexes (`--check` in CI).
 Verified (Bun, Node and Chromium): boot to `multi-user.target` in ~15 s (no failed unit),
 4 CPUs, exec and ptys as `user` (and root), DHCP + HTTPS through WISP, `nix-store -r` from
 cache.nixos.org, workbench with explorer and terminals, the user's state and store cache
-across reboots and an image update, suspend (0.8 s, ~190 MiB) and resume (3 s) in Chromium.
+across reboots and an image update, suspend (~3 s, ~30 MiB gzip'd and encrypted) and resume (a few seconds) in Chromium.
 
 Next: each page's **TODO** section; the big items and where they land are in
 [doc/functionnalities/index.md](doc/functionnalities/index.md) (Big TODOs).

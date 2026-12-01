@@ -1,27 +1,28 @@
 # User interface (Bureau)
 
-**Status:** partial (home, the Réglages page in four sections, admin; the spaces are placeholders)
+**Status:** partial (home, the onboarding, the Réglages page in four sections, admin, the Courrier space (reading); Sites and Compta are placeholders)
 **Code:** `shell/src/desk.rs`, `shell/src/machine.rs`, `ui/src/desk.ts`, `ui/src/desk.css`, `ui/src/main.ts`, `ui/public/modules/` (module manifests)
 
 ## Index
 <!-- index -->
 - L22: TL;DR
-- L35: Technical documentation
-  - L37: Mounting
-  - L65: Pages
-  - L111: Look
-- L118: Dependencies
-- L124: Known problems
-- L138: TODO
-- L153: Tests
-  - L155: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
-  - L173: Not covered
+- L36: Technical documentation
+  - L38: Mounting
+  - L77: Pages
+  - L132: Look
+- L139: Dependencies
+- L145: Known problems
+- L159: TODO
+- L174: Tests
+  - L176: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
+  - L198: Not covered
 
 <!-- /index -->
 
 ## TL;DR
 
-The default interface for people, not developers: a sidebar (**Accueil**,
+The default interface for people, not developers (the window manager's
+home window, titled "Wizard"): a sidebar (**Accueil**,
 a space per enabled connection: Courrier, Compta, Sites web; then
 **Réglages**, and **Admin** for admins), and **Baloo**, the assistant (his
 own window in the window manager, window-manager.md). **Réglages** is the
@@ -54,6 +55,17 @@ gets a bridge (desk.ts):
 | `setStartInterface(ui)` | the interface at startup (`nixontab.ui`) |
 | `keyAction(name, arg)` | the key: `newKey` (returns it, shown once), `toServer`, `keep` (passkey on this device), `unlock`, `unlockPasskey`; returns the key's new state |
 | `copy(text)`, `codeMode()`, `mountAssistant(el)` | clipboard; open the Code window (same VM, no reload; ui-code.md); the agent view (none inside the window manager) |
+| `adminUsers()`, `impersonate(id)`, `stopImpersonating()` | Admin (accounts.md): the users, act as one (reload into their machine), back |
+| `mailList(account, page)`, `mailRead(account, id)` | the Courrier space: himalaya in the VM (courrier.md) |
+| `finishOnboarding()` | `nixontab.onboarded = true`, sent to the server at once (onboarding.md) |
+| `testConnection(command, values)` | "Test the connection": a manifest's `test.command`, `{param}` filled from the instance, run as `user` in the VM (30 s, the last 8 lines) |
+
+`info()` also returns `onboarded` (true when `nixontab.onboarded` is set or
+any module is already enabled) and the catalogue as format 2 manifests
+(`catalog: cat.manifests`). Every `saveModules` / `putSecret` /
+`saveProfile` calls `refreshSession` (desk.ts): `~/.session-config/` is
+written again, the user's own secrets put in place (`applyCustomSecrets`,
+guest-secrets.md), and the page's assistant re-initialised.
 
 Opening the Bureau on Réglages from JS: `openSettings(section, module?)`
 (desk.ts; `section` is `me`, `machine`, `assistant` or `connections`;
@@ -64,6 +76,8 @@ module)`; `DeskView.showHome()` goes back to Accueil.
 
 ### Pages
 
+- **Onboarding** (onboarding.md): a new user (never onboarded, no module
+  on) lands on four steps instead of Accueil.
 - **Accueil**: greeting, three cards (machine → Réglages › Machine,
   connections ready/to complete → Connexions, secrets and who holds the key
   → Moi), a "Pour bien démarrer" checklist whose steps open the right
@@ -94,16 +108,23 @@ module)`; `DeskView.showHome()` goes back to Accueil.
     orga (read-only, none yet), applied to the assistant and written to
     `~/.session-config/`; *Modèle*: the assistant module's form (engine,
     model, the Anthropic key in the vault) with its own "Enregistrer".
-  - **Connexions**: the catalogue's modules (but the assistant's) as cards
-    with a status chip (Prêt / À compléter / Désactivé); a card opens a
-    detail panel: a switch, its fields (or its instances, with "Ajouter"),
-    its secrets (set or not, never shown; "Garder" writes to the vault);
-    "Enregistrer" saves the configuration. Then GitHub (device flow, the
-    code shown big).
+  - **Connexions** (`view_connections`): the catalogue's modules (but the
+    agents) in two groups, *Services* (`kind: provider`: mail, accounting,
+    My secrets) and *Projects* (`kind: project`: a website), as cards with a
+    status chip (Prêt / À compléter / Désactivé); a card opens a detail
+    panel: a switch, its fields (shown by their `when`, checked as typed by
+    `field_problem`), or its instances named by their `labelParam` (with
+    "Ajouter"), its secrets (set or not, never shown, named by meaning;
+    "Garder" writes to the vault); "Enregistrer" saves the configuration;
+    "Test the connection" when the manifest has a `test.command`
+    (`view_test`, the reason folded under "Details"). Then GitHub (device
+    flow, the code shown big).
 - **Admin** (admins only): the users; "Configure" acts as one for an hour
   (accounts.md), with a banner and "Return to my account".
-- **Spaces**: what each will do, an example request for Baloo, a link to
-  the connection's settings.
+- **Courrier** (`view_courrier`, courrier.md): the mailboxes' latest
+  messages and reading one, through himalaya in the VM.
+- **Other spaces** (Sites, Compta: `view_space`): what each will do, an
+  example request for Baloo, a link to the connection's settings.
 - **Baloo**: in the window manager, his own window (window-manager.md). Out
   of it, `AgentView` in a collapsible panel, or expanded (⤢), remembered
   (`nixontab.assist.wide`).
@@ -123,12 +144,12 @@ icons; under 900 px Réglages' tabs go on top; under 640 px the choices stack.
 
 ## Known problems
 
-- The spaces (Courrier, Compta, Sites) are placeholders.
+- The Compta and Sites spaces are placeholders; Courrier only reads.
 - The assistant (page agent) gets the vault's `llm/anthropic` when the
   Assistant module is on (a test setup; later a key per user/organisation).
-- Machine settings live in this browser (localStorage), not with the
-  account, although the page says Réglages "follow you": only Moi's account,
-  Assistant and Connexions are on the server.
+- Machine settings follow the user (settings-sync.md) but are one set for
+  every device: a phone gets the laptop's machine size (clamped to its
+  bounds at start).
 - The sliders' notes (bounds, free storage) come from vm.ts in English.
 - "Redémarrer pour appliquer" ends the running programs (a boot, not a
   resume): said in the bar, not asked again.
@@ -169,6 +190,10 @@ icons; under 900 px Réglages' tabs go on top; under 640 px the choices stack.
 - Home: the GitHub step opens Connexions, the machine card opens Machine.
 - 1440×900 and 700×900 (phone mode), 1000×820; no page error.
 - `tests/ui-smoke.mjs` runs the code interface (`?ui=code`).
+- In `tests/` (Chromium, the VM, the real nixontabd): `ui-connections.mjs`
+  (Connexions), `ui-onboarding.mjs`, `ui-courrier.mjs`, `settings-sync.mjs`,
+  `custom-secrets-vm.mjs` (My secrets), `wm-close.mjs` (the Wizard closed
+  and reopened).
 
 ### Not covered
 

@@ -3,7 +3,7 @@
 **Status:** planned
 **Type:** `deploy-target`
 **Scope:** user
-**Code:** catalogue `sites` (`publish`, `source`, `path`, `ftp/<id>`)
+**Code:** `ui/public/modules/mowgli/website/module.json` (legacy id `sites`: `publish`, `source`, `path`, the secret `ftp/<id>`)
 
 ## Index
 <!-- index -->

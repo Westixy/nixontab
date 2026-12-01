@@ -1,7 +1,7 @@
 # Guest secrets
 
 **Status:** working
-**Code:** `nix/secrets.nix`, `ui/src/vm.ts` (`serveSecrets`)
+**Code:** `nix/secrets.nix`, `ui/src/vm.ts` (`serveSecrets`), `ui/src/guestsecrets.ts` (the page's allowlist from the manifests), `ui/src/customsecrets.ts` (My secrets: files and environment variables; module page: [my-secrets.md](../ai-modules/my-secrets.md))
 
 ## Index
 <!-- index -->

@@ -3,7 +3,7 @@
 **Status:** working
 **Type:** `llm-provider`
 **Scope:** user (one key per user; per organisation planned)
-**Code:** `server/src/llm.rs`, `nix/guest.nix` (env), `ui/src/vault.ts` (`llmGrant`), catalogue `assistant` (today)
+**Code:** `server/src/llm.rs`, `nix/guest.nix` (env), `ui/src/vault.ts` (`llmGrant`), `ui/public/modules/mowgli/assistant/module.json` (legacy id `assistant`, today)
 
 ## Index
 <!-- index -->

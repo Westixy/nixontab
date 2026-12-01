@@ -24,7 +24,7 @@
 The user's SSH key: Ed25519, made in the page on first use, kept in the vault
 (`ssh/id_ed25519`), used by the VM's `ssh`/`git` through an agent in the page.
 The private key never enters the VM. Its public key is in the Bureau's
-Compte page, to add at a host or a forge.
+Réglages › Moi page (*Clé SSH*), to add at a host or a forge.
 
 ## Parameters
 

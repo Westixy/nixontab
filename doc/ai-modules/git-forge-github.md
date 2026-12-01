@@ -3,7 +3,7 @@
 **Status:** partial (device flow implemented; the OAuth App is deferred, so untested end to end)
 **Type:** `git-forge`
 **Scope:** user
-**Code:** `server/src/github.rs`, `ui/src/vault.ts` (`connectGitHub`), the Bureau's Compte page
+**Code:** `server/src/github.rs`, `ui/src/vault.ts` (`connectGitHub`), `shell/src/desk.rs` (`view_github`: Réglages › Connexions)
 
 ## Index
 <!-- index -->

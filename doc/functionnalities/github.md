@@ -1,7 +1,7 @@
 # GitHub
 
 **Status:** partial (needs an OAuth App client id; untested end to end)
-**Code:** `server/src/github.rs`, `ui/src/vault.ts` (`connectGitHub`), `shell/src/desk.rs` (Compte page)
+**Code:** `server/src/github.rs`, `ui/src/vault.ts` (`connectGitHub`), `shell/src/desk.rs` (`view_github`: Réglages › Connexions)
 
 ## Index
 <!-- index -->

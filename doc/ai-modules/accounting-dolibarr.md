@@ -3,7 +3,7 @@
 **Status:** planned (configuration and API key saved; no client yet)
 **Type:** `accounting`
 **Scope:** user (orga planned: a company's accounting)
-**Code:** catalogue `compta`
+**Code:** `ui/public/modules/mowgli/dolibarr/module.json` (legacy id `compta`)
 
 ## Index
 <!-- index -->

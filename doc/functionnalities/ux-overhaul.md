@@ -1,21 +1,21 @@
 # UI/UX overhaul (big TODO)
 
-**Status:** partial (decided 2026-11-30; proposals 1 and 2 implemented 2026-12-01: the Réglages page and the startup line; the rest planned)
-**Code:** all of the interface: `shell/src/` (splash, desk, agent), `ui/src/` (main, desk, vault, sessionconfig), `ui/public/modules/` (manifests)
+**Status:** partial (decided 2026-11-30; done 2026-12-01: proposals 1 and 2 (Réglages, the startup line), the window manager, steps A (Connexions from the manifests), B (Baloo on IronClaw), C (settings on the server), D (onboarding), E (Courrier, reading); left: F (visible states, design system, admin), the mock-up to validate)
+**Code:** all of the interface: `shell/src/` (splash, desk, agent), `ui/src/` (main, desk, vault, sessionconfig, settings, wm), `ui/public/modules/` (manifests). The steps have their own pages: [settings-sync.md](settings-sync.md), [onboarding.md](onboarding.md), [courrier.md](courrier.md), [window-manager.md](window-manager.md), [ui-user.md](ui-user.md)
 
 ## Index
 <!-- index -->
 - L22: TL;DR
 - L32: Technical documentation
   - L34: Decided: a window manager (2026-12-01)
-  - L60: What hurts today
-  - L80: Proposals
-- L123: Dependencies
-- L128: Known problems
-- L132: TODO
-- L206: Tests
-  - L208: Covered
-  - L212: Not covered
+  - L62: What hurts today
+  - L82: Proposals
+- L125: Dependencies
+- L130: Known problems
+- L134: TODO
+- L208: Tests
+  - L210: Covered
+  - L218: Not covered
 
 <!-- /index -->
 
@@ -41,8 +41,10 @@ revisit if needed:
 - **Tiling by default**: windows share the screen automatically (a main
   window and a stack, like i3/dwm); any window can **float** (moved, resized,
   on top) or be maximised, and go back.
-- **The Bureau is the default window**: always there, it cannot be closed
-  (home, navigation, settings); everything else opens from it.
+- **The Bureau is the default window** (home, navigation, settings);
+  everything else opens from it. *Revised 2026-12-01*: it can be closed (it
+  is titled "Wizard"), and "Mowgli" in the bar or the empty desktop reopens
+  it (window-manager.md).
 - **Workspaces = projects**: each project has its workspace (its page, its
   code editor, its terminals, its Baloo conversation); a personal workspace
   holds the Bureau and Courrier.
@@ -208,7 +210,13 @@ revisit if needed:
 ### Covered
 
 - Proposals 1 and 2: ad-hoc Chromium (ui-user.md, boot-menu.md).
+- Step A: `tests/ui-connections.mjs`; step B: `tests/ui-baloo.mjs`; step C:
+  `tests/settings-sync.mjs`; step D: `tests/ui-onboarding.mjs`; step E:
+  `tests/ui-courrier.mjs`; the window manager's close/reopen:
+  `tests/wm-close.mjs` (all Chromium with the VM and the real nixontabd).
 
 ### Not covered
 
-- Everything; the QA agent (Sonnet, Chromium) will test each section as it lands.
+- Proposals 6–10 (not implemented); the mock-up (step 1) is not tested, it
+  is to validate with the user; the QA agent (Sonnet, Chromium) tests each
+  section as it lands, its runs are not in `tests/`.

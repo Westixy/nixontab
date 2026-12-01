@@ -1,22 +1,22 @@
 # Window manager
 
-**Status:** partial (tiling and floating with gutters, edge resizing and snapping; the Bureau, Code, Terminal and Baloo windows; the forest wallpaper; the palette; phones; one workspace)
+**Status:** partial (tiling and floating with gutters, edge resizing and snapping; the Bureau (titled "Wizard"), Code, Terminal, Monitor, Baloo and guest-port windows; every window closable, the Bureau reopened from the bar; the forest wallpaper; the palette; phones; one workspace)
 **Code:** `ui/src/wm.ts`, `ui/src/wm.css`, `ui/src/term.ts` (the Terminal), `ui/src/forest.ts` (the wallpaper), `ui/src/main.ts` (the windows), `ui/src/desk.ts` (`inWindowManager`)
 
 ## Index
 <!-- index -->
 - L23: TL;DR
-- L34: Technical documentation
-  - L36: The manager
-  - L65: Moving and resizing
-  - L81: The look
-  - L92: The windows today
-- L102: Dependencies
-- L108: Known problems
-- L115: TODO
-- L123: Tests
-  - L125: Covered
-  - L142: Not covered
+- L37: Technical documentation
+  - L39: The manager
+  - L73: Moving and resizing
+  - L89: The look
+  - L100: The windows today
+- L111: Dependencies
+- L117: Known problems
+- L125: TODO
+- L133: Tests
+  - L135: Covered
+  - L157: Not covered
 
 <!-- /index -->
 
@@ -25,21 +25,28 @@
 The page is a small desktop: a bar at the top (Mowgli, the workspaces, the
 layout, the palette, the machine's state) and windows that **tile** (a main
 window on the left, a stack on the right) or **float** (moved by their title,
-resized by their corner, on top when focused). The **Bureau** is the default
-window and cannot be closed; the **code editor** and **Baloo** (docked on the
-right) are windows too, all on the same machine: opening, closing or moving a
-window reloads nothing. On a phone, one window at a time and a bar to switch.
-The layout is remembered.
+resized by their corner, on top when focused). The **Bureau** (window id
+`bureau`, titled **"Wizard"** since 2026-12-01) is the default, *home*
+window: it can be closed like any other, and "Mowgli" in the bar (or the
+empty desktop's button) reopens it as it was. The **code editor**, a
+**Terminal**, the **Monitor** and **Baloo** (docked on the right) are windows
+too, all on the same machine: opening, closing or moving a window reloads
+nothing. On a phone, one window at a time and a bar to switch. The layout is
+remembered (and follows the user: settings-sync.md).
 
 ## Technical documentation
 
 ### The manager
 
 `WindowManager` (wm.ts) only owns the frames; each window is a `WindowSpec`:
-`id`, `title`, `home` (the Bureau: "Mowgli" in the bar reopens it, and the empty desktop offers it), `closable` (no window sets it false any more: the Bureau can be closed since 2026-12-01), `dock` (Baloo: beside the
-tiling, not in it), and `mount(body)`, called once, the first time the window
-opens. Closing hides the frame and keeps the content mounted (the code editor
-cannot be initialised twice); reopening shows it again.
+`id`, `title`, `home` (the Bureau: the bar's "Mowgli" button, `.wm-brand`,
+reopens it through `homeId()`; with no window open, `arrange()` shows
+`.wm-empty`: "No window open. Ctrl K opens one." and an "Open · Wizard"
+button), `closable` (`false` hides the close button; no window sets it any
+more: the Bureau can be closed since 2026-12-01), `dock` (Baloo: beside the
+tiling, not in it), `glass`, and `mount(body)`, called once, the first time
+the window opens. Closing hides the frame and keeps the content mounted (the
+code editor cannot be initialised twice); reopening shows it again.
 
 - `register(spec, openNow)`: available in the palette; opened now, or if it
   was open last time. The focus goes to the window focused last time, else to
@@ -57,8 +64,9 @@ cannot be initialised twice); reopening shows it again.
   focus: its own shortcuts start with Ctrl+K). It lists the windows to open and
   the other layout; arrows and Enter.
 - Saved in `localStorage` (`nixontab.wm`): the layout, the open windows, the
-  focus, the floating rectangles. Planned: with the user's profile on the
-  server (on every device).
+  focus, the floating rectangles; each save calls `settingsChanged()`, so the
+  layout goes up to the user's settings on the server (`layout`,
+  settings-sync.md) and comes back on another device.
 - Phones (≤ 720 px): the focused window fills the area, a bottom bar lists the
   windows (Baloo included), the layout switch is hidden.
 
@@ -98,6 +106,7 @@ next every minute with a slow zoom (still with reduced motion).
 | Terminal | `mountTerminal` (term.ts): xterm.js on a login shell (`vm.openPty`) | glass; WebGL rendering (DOM fallback); output batched per animation frame, raw bytes to xterm, back-pressure (reading pauses past 512 KiB unparsed, resumes under 64 KiB); keystrokes batched per microtask; fitted to the window (`stty size`); a shell that ends restarts on Enter |
 | Monitor | `mountMonitor` (monitor.ts): resource-monitor.md | glass; pauses when closed or hidden |
 | Code | `startWorkbench` (VS Code) | opened from the Bureau or the palette; `?ui=code` (or the last interface) opens it at start |
+| `guest:<port>` | `mountGuestService` (portproxy.ts) | a web server in the VM through the port proxy (port-proxy.md); registered on demand by `window.nixontab.openGuestPort(port)` (main.ts) |
 
 ## Dependencies
 
@@ -109,7 +118,8 @@ next every minute with a slow zoom (still with reduced motion).
 
 - One workspace ("Perso"): workspaces per project come with the projects
   (module-architecture.md).
-- The layout is kept per browser, not yet per user on the server.
+- The layout follows the user (`/api/settings`, settings-sync.md) but is one
+  layout for every device (a phone and a laptop share it; last write wins).
 - No keyboard shortcuts besides Ctrl+K (moving and switching windows by keyboard).
 
 ## TODO
@@ -139,6 +149,12 @@ next every minute with a slow zoom (still with reduced motion).
   1.9 s with the page smooth (95 % of frames ≤ 17 ms, the longest gap 67 ms);
   the shell sized to its window.
 
+- `tests/wm-close.mjs` (Chromium, the VM, the real nixontabd, 5 checks):
+  the Bureau open at start; closed from its title bar; the empty desktop says
+  "No window open" and offers "Open · Wizard"; "Mowgli" in the bar reopens
+  it, as it was (one `.desk`, not mounted again).
+
 ### Not covered
 
 - Corners (the test's window was half off-screen); closing and reopening Code; many windows; the wallpaper's fades.
+- The ad-hoc scripts (wm.mjs, wm2.mjs, term.mjs) are not in `tests/`.
