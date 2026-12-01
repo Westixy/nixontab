@@ -36,23 +36,23 @@
       "kind": "value",
       "type": "select",
       "label": {
-        "en": "Engine (applied at the next start)",
-        "fr": "Moteur (appliqué au prochain démarrage)"
+        "en": "Engine (also switched from Baloo's window)",
+        "fr": "Moteur (se change aussi depuis la fenêtre de Baloo)"
       },
-      "default": "claude",
+      "default": "ironclaw",
       "options": [
-        {
-          "value": "claude",
-          "label": {
-            "en": "Claude (in this tab)",
-            "fr": "Claude (dans cet onglet)"
-          }
-        },
         {
           "value": "ironclaw",
           "label": {
-            "en": "IronClaw (in your machine: memory, routines)",
-            "fr": "IronClaw (dans ta machine : mémoire, routines)"
+            "en": "IronClaw: chat, memory, routines, approvals",
+            "fr": "IronClaw : discussion, mémoire, routines, validations"
+          }
+        },
+        {
+          "value": "claude-code",
+          "label": {
+            "en": "Claude Code: in a terminal, for code and files",
+            "fr": "Claude Code : dans un terminal, pour le code et les fichiers"
           }
         }
       ]
@@ -83,7 +83,7 @@
       "consumers": []
     }
   ],
-  "runs": "page",
+  "runs": "vm",
   "network": [
     "api.anthropic.com"
   ]

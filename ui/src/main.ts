@@ -4,7 +4,7 @@
 import './splash.css'
 import './agent.css'
 import './desk.css'
-import { refreshSession, rememberInterface, savedInterface, startDesk, type Interface } from './desk'
+import { openSettings, refreshSession, rememberInterface, savedInterface, startDesk, type Interface } from './desk'
 import { lang } from './i18n'
 import { createHost } from './rpc.js'
 import { PENDING_KEY, prepareVm, rememberSettings, startVm, type Settings, type Vm } from './vm'
@@ -12,7 +12,7 @@ import { loadShell } from './shell'
 import { WindowManager } from './wm'
 import { mountForest } from './forest'
 import { PortProxy, mountGuestService } from './portproxy'
-import { startIronClaw } from './ironclaw'
+import { engineOf, mountBaloo } from './baloo'
 import './wm.css'
 
 const shell = await loadShell()
@@ -164,25 +164,21 @@ wm.register({
 // The guest's web servers, each on its own origin, in a window (port-proxy.md).
 const ports = new PortProxy(vm.kernel, prepared.vault)
 const guestLabels = fr ? { reload: 'Recharger', tab: 'Ouvrir dans un nouvel onglet' } : undefined
-// Baloo: IronClaw's WebUI in the VM when the assistant's engine is IronClaw
-// (module-architecture.md, "agent engines"), else the page's agent (to retire).
-const balooEngine = prepared.vault.modules()
-  .then((m) => String(((m as any)?.assistant?.values?.engine) ?? 'claude')).catch(() => 'claude')
+// Baloo: a real tool in the machine with its own interface (IronClaw's WebUI or
+// Claude Code's terminal), in the frame baloo.ts draws (baloo-window.md).
+const balooEngine = prepared.vault.modules().then(engineOf, () => 'ironclaw' as const)
 wm.register({
   id: 'baloo', title: 'Baloo', dock: true,
   mount: async (body) => {
-    if (await balooEngine === 'ironclaw') {
-      mountGuestService(body, startIronClaw(vm, ports), '/', guestLabels)
-      return
-    }
-    body.classList.add('nx-agent-host')
-    // Kept reachable for the page's life: wasm-bindgen frees (and unmounts) a view JS drops.
-    ;(window as any).nixontab.balooView = new shell.AgentView(body, agentBridge)
+    mountBaloo(body, {
+      vm, vault: prepared.vault, ports,
+      openSettings: (section) => { void wm.open('bureau').then(() => openSettings(section)) }
+    }, await balooEngine)
   }
 }, true)
 wm.register({
   id: 'terminal', title: fr ? 'Terminal' : 'Terminal', glass: true,
-  mount: (body) => import('./term').then(({ mountTerminal }) => mountTerminal(body, vm))
+  mount: (body) => import('./term').then(({ mountTerminal }) => { mountTerminal(body, vm) })
 })
 wm.register({
   id: 'monitor', title: fr ? 'Moniteur' : 'Monitor', glass: true,

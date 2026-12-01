@@ -274,7 +274,7 @@ mod tests {
     fn checks_configurations() {
         let c = cat();
         let ok = json!({
-            "assistant": { "enabled": true, "values": { "engine": "claude", "model": "claude-sonnet-5-5" } },
+            "assistant": { "enabled": true, "values": { "engine": "ironclaw", "model": "claude-sonnet-5-5" } },
             "mail": { "enabled": true, "instances": [{ "id": "perso", "address": "me@example.ch", "imap": "imap.example.ch:993",
                 "smtp": "", "sendTo": "a@b.ch, c@d.ch", "security": "auto", "login": "" }] },
             "compta": { "enabled": false, "values": { "url": "https://compta.example.ch", "user": "baloo" } },

@@ -23,19 +23,43 @@ const THEME = {
   brightBlack: '#7d7d7d', brightRed: '#ff8a8e', brightGreen: '#7be3a6', brightYellow: '#f8c15c', brightBlue: '#86c1ff', brightMagenta: '#c9adff', brightCyan: '#73e0cb', brightWhite: '#ffffff'
 }
 
-export function mountTerminal(body: HTMLElement, vm: Vm): void {
-  body.classList.add('wm-term-body')
+export interface TerminalOptions {
+  /** Run this (`bash -lc`) instead of a login shell. */
+  command?: string
+  /** xterm's theme (default: the translucent one of the Terminal window). */
+  theme?: Record<string, string>
+  /** Classes for the body and the host (default: the Terminal window's). */
+  bodyClass?: string
+  hostClass?: string
+  /** Shown when the program ends (Enter starts it again). */
+  endText?: string
+  /** The program ended (its exit code, or null for a signal or a lost pty). */
+  onEnd?: (code: number | null) => void
+  /** It started (a pty is open). */
+  onStart?: () => void
+  /** The program printed: the bytes so far since this start (each chunk). */
+  onOutput?: (total: number) => void
+}
+
+export interface TerminalHandle {
+  /** End the program if it runs, and start it again. */
+  restart(): void
+  focus(): void
+}
+
+export function mountTerminal(body: HTMLElement, vm: Vm, opts: TerminalOptions = {}): TerminalHandle {
+  body.classList.add(opts.bodyClass ?? 'wm-term-body')
   const host = document.createElement('div')
-  host.className = 'wm-term'
+  host.className = opts.hostClass ?? 'wm-term'
   body.append(host)
   const term = new Terminal({
-    allowTransparency: true,
+    allowTransparency: !opts.theme,
     fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
     fontSize: 13,
     lineHeight: 1.2,
     cursorBlink: true,
     scrollback: 5000,
-    theme: THEME
+    theme: opts.theme ?? THEME
   })
   term.open(host)
   try {
@@ -104,27 +128,42 @@ export function mountTerminal(body: HTMLElement, vm: Vm): void {
       term.write('\r\x1b[K')
     }
     try {
-      pty = await vm.openPty({ cols: term.cols, rows: term.rows })
+      pty = await vm.openPty({ cols: term.cols, rows: term.rows, command: opts.command })
     } catch (e) {
       term.write(`\r\n\x1b[31m${(e as Error).message}\x1b[0m\r\n`)
       return
     }
     pty.resize(term.cols, term.rows)
     term.focus()
-    void pty.ended.then(() => {
+    opts.onStart?.()
+    const mine = pty
+    let total = 0
+    void pty.ended.then((end) => {
+      if (pty !== mine) return // restarted: this one was ended on purpose
       ended = true
       pty = null
-      push(new TextEncoder().encode('\r\n\x1b[2m[terminé · Entrée pour relancer]\x1b[0m\r\n'))
+      push(new TextEncoder().encode(`\r\n\x1b[2m[${opts.endText ?? 'terminé · Entrée pour relancer'}]\x1b[0m\r\n`))
+      opts.onEnd?.(end.type === 'exit' ? end.code : null)
     })
     const reader = pty.output.getReader()
     for (;;) {
       await room()
       const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }))
       if (done) break
-      if (value?.length) push(value)
+      if (value?.length) { total += value.length; opts.onOutput?.(total); push(value) }
     }
   }
   void start()
+  return {
+    restart: () => {
+      const old = pty
+      pty = null
+      if (old) { old.kill('SIGTERM'); void old.close() }
+      term.reset()
+      void start()
+    },
+    focus: () => term.focus()
+  }
 }
 
 function concat(parts: Uint8Array[], size: number): Uint8Array {

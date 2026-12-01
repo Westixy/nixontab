@@ -64,7 +64,8 @@ export interface Vm {
   /** Save the session now (it is also saved whenever the tab is hidden); null: not kept here. */
   save(): Promise<SessionMeta | null>
   /** A login shell on a fresh pty, as the user. */
-  openPty(opts: { cols: number; rows: number; cwd?: string }): Promise<Pty>
+  /** A login shell in a pty, or `command` run by one (`bash -lc`). */
+  openPty(opts: { cols: number; rows: number; cwd?: string; command?: string }): Promise<Pty>
   /** `bash -c command` as the user, stdout and stderr merged (as the agent's tools expect). */
   exec(command: string, opts?: { cwd?: string; timeoutMs?: number; maxOutput?: number }): Promise<ExecResult>
 }
@@ -437,7 +438,7 @@ export async function startVm(prepared: Prepared, settings: Settings, hooks: Sta
     resumed,
     ssh,
     save: () => saver?.save() ?? Promise.resolve(null),
-    openPty: ({ cols, rows, cwd = HOME }) => kernel.spawn(BASH, ['-l'], { ...AS_USER, cols, rows, cwd }),
+    openPty: ({ cols, rows, cwd = HOME, command }) => kernel.spawn(BASH, command ? ['-lc', command] : ['-l'], { ...AS_USER, cols, rows, cwd }),
     exec
   }
 }

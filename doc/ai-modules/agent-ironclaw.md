@@ -52,7 +52,7 @@ ships an `aarch64-unknown-linux-musl` static binary.
   holds the placeholder. The user's own configuration is never touched.
 - Use: `ironclaw repl` (interactive), `ironclaw run --message "…"` (one turn).
 
-**Baloo's window (done 2026-12-01, `ui/src/ironclaw.ts`, `ui/src/main.ts`)**:
+**Baloo's window (done 2026-12-01, `ui/src/ironclaw.ts`, `ui/src/baloo.ts`; the frame: baloo-window.md)**:
 with the assistant's engine set to IronClaw (Réglages › Assistant, applied at
 the next start), Baloo's window starts `ironclaw serve --host 127.0.0.1 --port
 3000` in the VM if nothing answers there (detached, from the home, its log in
@@ -102,7 +102,7 @@ through the port proxy.
 ## TODO
 
 - Baloo's persona and the directives into its workspace (findings above).
-- Make it the default engine once the persona is in.
+- (Done: the default engine of Baloo's window, baloo-window.md; the persona still to hand over.)
 - A module (persona, MCP tools).
 - Its INFO logs ignore `RUST_LOG` (cosmetic).
 

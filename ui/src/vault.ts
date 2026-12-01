@@ -249,7 +249,12 @@ export class Vault {
   }
 
   async modules(): Promise<Record<string, unknown>> {
-    return (await this.api('modules')).json()
+    const m = await (await this.api('modules')).json()
+    // The assistant's engine "claude" (the page's agent, retired from Baloo's window): IronClaw
+    // now, so that saving the configuration again passes the server's check (baloo.ts).
+    const a = m?.assistant
+    if (a?.values && a.values.engine != null && !['ironclaw', 'claude-code'].includes(a.values.engine)) a.values.engine = 'ironclaw'
+    return m
   }
 
   /** Personality and user-scope directives (no secrets). */

@@ -82,7 +82,8 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 | Courrier space | partial | [courrier.md](courrier.md) | The mailboxes' latest messages and reading one, through himalaya in the VM |
 | Settings on the server | working | [settings-sync.md](settings-sync.md) | Language, interface, machine, window layout, onboarded: `/api/settings`, localStorage as cache |
 | Code interface | working | [ui-code.md](ui-code.md) | The VS Code workbench on the VM: files, terminals, the assistant |
-| Assistant | partial | [assistant.md](assistant.md) | A Rig agent (wasm, in a worker) acting on the VM |
+| Assistant | partial | [assistant.md](assistant.md) | A Rig agent (wasm, in a worker) acting on the VM: now only in the code interface (Baloo's window: baloo-window.md) |
+| Baloo's window | working | [baloo-window.md](baloo-window.md) | The assistant as a real tool in the machine with its own interface: IronClaw's WebUI or Claude Code's terminal, in a Mowgli frame |
 | Module protocol | partial | [module-protocol.md](module-protocol.md) | Manifests (spec), personalities, directives by scope, `~/.session-config/` |
 | Resource monitor | partial | [resource-monitor.md](resource-monitor.md) | A Monitor window: CPU per vCPU, memory, disk, network, processes, live |
 | Lean and full images | working | [lean-image.md](lean-image.md) | A new user boots a lean NixOS (288 MB: essentials and Nix); modules bring the full one |

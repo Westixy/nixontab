@@ -55,7 +55,7 @@ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(userDir, "modules.v1.json"
 assert.deepEqual(await (await api("modules/v2")).json(), stored);
 
 // Saves: version 1 (the Bureau's) checked and stored as version 2, `unknown` kept.
-const next = { ...known, assistant: { enabled: true, values: { engine: "claude", model: "claude-sonnet-5-5" } } };
+const next = { ...known, assistant: { enabled: true, values: { engine: "claude-code", model: "claude-sonnet-5-5" } } };
 assert.equal((await put("modules", next)).status, 204);
 const after = JSON.parse(fs.readFileSync(path.join(userDir, "modules.json"), "utf8"));
 assert.deepEqual(after.modules["mowgli/assistant"], next.assistant);

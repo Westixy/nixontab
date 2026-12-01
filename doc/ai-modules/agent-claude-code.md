@@ -1,6 +1,6 @@
 # Claude Code
 
-**Status:** planned (decided 2026-12-01; today in the code interface's terminal, through `llm.internal`)
+**Status:** partial (Baloo's window runs it in a terminal through `llm.internal`, with Baloo's CLAUDE.md: baloo-window.md; Remote Control and the login flow planned)
 **Type:** `agent`
 **Scope:** user
 **Code:** `nix/full.nix` (the package, its defaults), `nix/guest.nix` (its environment)

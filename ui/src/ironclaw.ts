@@ -42,3 +42,8 @@ export async function startIronClaw(vm: Vm, ports: PortProxy, onStep?: (s: strin
   onStep?.('ready')
   return { service: await ports.service(IRONCLAW_PORT), path: `/login?token=${encodeURIComponent(token)}` }
 }
+
+/** Stop IronClaw's WebUI (Baloo's "Restart"); the next startIronClaw starts it again. */
+export async function stopIronClaw(vm: Vm): Promise<void> {
+  await vm.exec(`pkill -f 'ironclaw [s]erve' ; for i in $(seq 20); do curl -s -o /dev/null -m 1 http://127.0.0.1:${IRONCLAW_PORT}/ || exit 0; sleep 0.5; done`, { timeoutMs: 20_000 }).catch(() => {})
+}
