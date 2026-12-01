@@ -78,7 +78,7 @@
       "properties": {
         "name": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]*$" },
         "kind": { "const": "value" },
-        "type": { "type": "string", "enum": ["text", "slug", "email", "email-list", "url", "hostport", "path", "model", "select"], "description": "slug, hostport, email-list, path and model show as text in the Bureau; the server checks them (A4)." },
+        "type": { "type": "string", "enum": ["text", "slug", "email", "email-list", "url", "hostport", "path", "file-path", "model", "select"], "description": "slug, hostport, email-list, path, file-path and model show as text in the Bureau; the server checks them (A4). file-path: an absolute path in the machine, not under /nix, /proc, /sys or /dev, without .." },
         "label": { "$ref": "#/$defs/text" },
         "placeholder": { "$ref": "#/$defs/text" },
         "default": { "type": "string" },

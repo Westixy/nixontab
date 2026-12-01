@@ -5,6 +5,7 @@
     "mowgli/assistant",
     "mowgli/himalaya",
     "mowgli/dolibarr",
-    "mowgli/website"
+    "mowgli/website",
+    "mowgli/secrets"
   ]
 }
