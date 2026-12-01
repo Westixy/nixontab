@@ -51,8 +51,8 @@ const exec = (c) => page.evaluate((c) => window.nixontab.vm.exec(c, { timeoutMs:
 let r;
 for (let i = 0; i < 30; i++) { r = await exec("test -f /tmp/nx-secret && stat -c '%a %U' /tmp/nx-secret && cat /tmp/nx-secret"); if (r.exitCode === 0) break; await sleep(1000); }
 check("a file, its permissions and owner, its content", r.output === "640 user\nfile content\nline 2", r.output);
-r = await exec("stat -c '%a %U' /home/user/.config/app/token && cat /home/user/.config/app/token && stat -c '%U' /home/user/.config/app");
-check("a file under the home, its directory made, 600 by default", r.output === "600 user\nghp_example\nuser", r.output);
+r = await exec("stat -c '%a %U' /home/user/.config/app/token && cat /home/user/.config/app/token && echo && stat -c '%U' /home/user/.config/app");
+check("a file under the home, its directory made, 600 by default", r.output.trim() === "600 user\nghp_example\nuser", r.output);
 r = await exec("bash -lc 'printf %s \"$API_TOKEN\"'");
 check("an environment variable in a login shell, its value literal", r.output === tricky, r.output);
 r = await exec("stat -c '%a %U' /run/nixontab/user-env");
@@ -62,7 +62,7 @@ check("the variables' file: 600, the user's", r.output.trim() === "600 user", r.
 await putModules({ secrets: { ...both.secrets, instances: both.secrets.instances.slice(1) } });
 await page.evaluate(() => window.nixontab.refreshSession());
 r = await exec("test -e /tmp/nx-secret && echo still || echo gone; test -f /home/user/.config/app/token && echo kept");
-check("a removed entry's file is deleted, the others kept", r.output === "gone\nkept", r.output);
+check("a removed entry's file is deleted, the others kept", r.output.trim() === "gone\nkept", r.output);
 
 await browser.close();
 const failed = Object.entries(results).filter(([, r]) => !r.ok).map(([k]) => k);

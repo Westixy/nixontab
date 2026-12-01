@@ -5,15 +5,16 @@
 
 ## Index
 <!-- index -->
-- L20: TL;DR
-- L30: Technical documentation
-- L69: Dependencies
-- L74: Known problems
-- L85: TODO
-- L90: Tests
-  - L92: Covered
-  - L106: Covered (ad-hoc Chromium)
-  - L114: Not covered
+- L21: TL;DR
+- L31: Technical documentation
+  - L70: My secrets: files and environment variables (2026-12-01)
+- L113: Dependencies
+- L118: Known problems
+- L129: TODO
+- L134: Tests
+  - L136: Covered
+  - L150: Covered (ad-hoc Chromium)
+  - L158: Not covered
 
 <!-- /index -->
 
@@ -65,6 +66,49 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
   `username=…\npassword=…`. Declared: `"git/*" = { programs = [ git ]; }`.
 - `file = true`: written at boot to `/run/secrets/<name>` (tmpfs, 0400,
   `user`) by `nixontab-secret-files`.
+
+### My secrets: files and environment variables (2026-12-01)
+
+The user's own secrets **in the machine**, as they ask for them (the README's
+"secrets as files and environment variables"): the built-in module
+`mowgli/secrets` ("My secrets" / « Mes secrets », Réglages › Connexions).
+
+- Each entry: a short name; **a file** (an absolute path, octal permissions,
+  600 by default, owned by `user`) or **an environment variable** (its
+  name); its value in the vault as `custom/<id>` (the Bureau's secret field).
+- **Put in place at each session start** (boot, resume) **and after each
+  save** (`ui/src/customsecrets.ts`, from `refreshSession` in desk.ts):
+  - a file: written as root, its value through stdin (never on a command
+    line), into a temporary file then renamed; its directory made (owned by
+    user, 0700) if missing;
+  - the variables: `/run/nixontab/user-env` (tmpfs, 0600, user's), `export
+    NAME='value'` lines (any value, newlines included), sourced by every
+    login shell (`environment.extraInit`, nix/guest.nix);
+  - an entry removed or the module turned off: the files written before
+    (listed in `/run/nixontab/custom-files`, root's) are deleted.
+- **Checks** (the server, server/src/catalog.rs `file-path`, and the Bureau):
+  an absolute path, no `.` or `..`, not in `/nix`, `/proc`, `/sys`, `/dev`;
+  permissions in octal; a variable name `[A-Za-z_][A-Za-z0-9_]*`; no secret
+  value in the configuration. The vault names are `custom/*` only: the
+  module cannot point at `llm/*` or `ssh/*`.
+- Unlike the modules' secrets (read on use by declared programs through
+  `nixontab-secret`, the page's allowlist), these are **meant to be in the
+  machine**: any process of the user (and root) can read them. The help text
+  says where they stay: under `/home` on the kept disk, under `/run` or `/tmp`
+  gone at the next start.
+- A vault whose key is held by the user and not unlocked: nothing is
+  written (the console says which entries waited).
+
+Known problems: the list of written files is in `/run` (gone at a reboot):
+an entry removed between two boots leaves its file under `/home`. Variables
+reach login shells only (not systemd services).
+
+Tests: `tests/custom-secrets.mjs` (entries, paths, the variables' file read
+back by `sh`: quotes, newlines, `$`, backticks stay literal);
+`tests/custom-secrets-vm.mjs` (Chromium, the VM: a file's permissions, owner
+and content, a file under the home with its directory made, a variable in
+`bash -l`, the variables' file 600, a removed entry's file deleted);
+`server/src/catalog.rs` (6 refused configurations).
 
 ## Dependencies
 

@@ -45,7 +45,7 @@ interface takes them by the hand. Every choice below defaults to that user.
 | A deployment system | the projects (module-architecture.md: a `host` provider, publish after a yes) |
 | A server-side scheduler for repetitive actions | a new page (agents' routines, run by the server, results in the Bureau) |
 | The chatbot working with directives and module directives | assistant.md, module-protocol.md (Baloo on the user's own instance still asked to be configured: to investigate) |
-| Secrets as files and environment variables | the `secret-provider` (module-architecture.md) |
+| Secrets as files and environment variables | **done** for the user's own secrets: "My secrets" ([guest-secrets.md](guest-secrets.md)); the modules' ones through the `secret-provider` (module-architecture.md) |
 | Reload from the interface without restarting the OS | vm-runtime.md (restart services / apply a new configuration in place) |
 | Snapshots of what matters only: configs, secrets, the current work; not the Nix store nor files outside the workspace | [light-snapshots.md](light-snapshots.md) (design) |
 | A tool to run flakeBOM + flakeAudit at run time (not only at image build) | [module-marketplace.md](module-marketplace.md) (D6: open tools, bombon + sbomnix, report only) |

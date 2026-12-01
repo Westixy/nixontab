@@ -67,7 +67,7 @@ const mail = await page.evaluate(() => ({
   secrets: [...document.querySelectorAll(".card.detail .field.secret label")].map((l) => l.textContent),
   text: document.querySelector(".card.detail")?.innerText ?? "",
 }));
-check("services and projects grouped", JSON.stringify(mail.groups) === JSON.stringify(["Services", "Projects"]) && mail.cards[0].length === 2 && mail.cards[1].length === 1, mail);
+check("services and projects grouped", JSON.stringify(mail.groups) === JSON.stringify(["Services", "Projects"]) && mail.cards[0].includes("Mail") && mail.cards[0].includes("Accounting") && !mail.cards[0].includes("Websites") && JSON.stringify(mail.cards[1]) === JSON.stringify(["Websites"]), mail);
 check("the mailbox named by its address", /me@example\.ch/.test(mail.instance ?? ""), mail.instance);
 check("its secret named by its meaning, not the vault name", mail.secrets.some((s) => /· me@example\.ch/.test(s)) && !/mail\/perso/.test(mail.text), mail.secrets);
 await page.screenshot({ path: path.join(out, "1-mail.png") });

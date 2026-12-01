@@ -60,6 +60,7 @@ numbers**, **TL;DR**, **parameters**, technical documentation,
 | Website | `website` | user | planned | [website.md](website.md) |
 | Dolibarr | `accounting` | user (orga planned) | planned | [accounting-dolibarr.md](accounting-dolibarr.md) |
 | MCP server | `mcp` | user / orga | planned | [mcp-server.md](mcp-server.md) |
+| My secrets | `secret` | user | working | [guest-secrets.md](../functionnalities/guest-secrets.md) (files and environment variables) |
 
 Today's catalogue (one format 2 manifest per module, `ui/public/modules/mowgli/<name>/module.json`:
 `mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website`) is typed
