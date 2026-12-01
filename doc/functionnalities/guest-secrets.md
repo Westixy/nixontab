@@ -7,13 +7,13 @@
 <!-- index -->
 - L20: TL;DR
 - L30: Technical documentation
-- L62: Dependencies
-- L67: Known problems
-- L80: TODO
-- L87: Tests
-  - L89: Covered
-  - L95: Covered (ad-hoc Chromium)
-  - L103: Not covered
+- L69: Dependencies
+- L74: Known problems
+- L85: TODO
+- L90: Tests
+  - L92: Covered
+  - L101: Covered (ad-hoc Chromium)
+  - L109: Not covered
 
 <!-- /index -->
 
@@ -47,11 +47,18 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
   `{value: base64}` or `{error}`. nixontabd's access log names the program.
 - **The page's allowlist is the boundary**, not the daemon: any process of
   the VM can open vsock 6420 itself (no privilege needed; the SSH relay does
-  it as `user`), and `user` has sudo. `GUEST_SECRETS` repeats the
-  `nixontab.secrets` patterns (`git/*`, `mail/*`; `tests/guest-secrets.mjs`
-  keeps them in step) and `NEVER_IN_GUEST` refuses `llm/*` (llm.internal adds
-  the key on the server) and `ssh/*` (the page is the SSH agent) whatever is
-  declared. Malformed names (`..`, empty parts) are refused.
+  it as `user`), and `user` has sudo. **From the modules** (A7,
+  module-marketplace.md): the allowlist is `git/*` (git's credential helper,
+  not a module yet) plus, for each **enabled** module, its manifest's secret
+  params that have guest `consumers` (`mail/{id}` → `mail/*`), recomputed
+  every few seconds from the catalogue and the user's configuration.
+  `NEVER_IN_GUEST` refuses `llm/*` (llm.internal adds the key on the server)
+  and `ssh/*` (the page is the SSH agent) whatever a manifest says. Malformed
+  names (`..`, empty parts) are refused.
+- **The image's declarations come from the same manifests**: `nix/secrets.nix`
+  reads `ui/public/modules/` and declares each pattern with its consumers as
+  packages (a consumer is a nixpkgs attribute name: `himalaya`, `lftp`);
+  today `git/*` (git), `mail/*` (himalaya), `ftp/*` (lftp).
 - `nixontab-secret get NAME`: the value on stdout, exit 1 with the reason.
 - `git-credential-nixontab` (`credential.helper = nixontab`): `git/<host>`;
   a bare token becomes `username=x-access-token`, or the secret holds
@@ -72,25 +79,24 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
   decides which secrets can reach the VM at all.
 - Fixed 2026-12-01: before the page's allowlist, a process could ask the page
   directly over vsock for any vault name (`llm/anthropic`, `ssh/id_ed25519`).
-- The allowlist is static (the image's declarations): a module's secrets are
-  given even when the module is disabled, as long as the image declares them.
 - `/run/secrets` files are restored by a resume (they are in the snapshot,
   which is encrypted).
 
 ## TODO
 
-- Declarations from the modules (mail → himalaya, compta → doli); then the
-  page's allowlist from the enabled modules (and the image's declarations)
-  instead of a constant.
+- `git/*` from the `gitforge` provider's manifest once it exists.
 - Show the access log in the Bureau: the secrets page, see [vault.md](vault.md#todo).
 
 ## Tests
 
 ### Covered
 
-- `tests/guest-secrets.mjs` (`node --experimental-strip-types`): the page's
-  allowlist (declared given; `llm/*`, `ssh/*`, undeclared, malformed refused)
-  and that it matches `nix/secrets.nix`.
+- `tests/guest-secrets.mjs` (`node --experimental-strip-types`, `--nix` to
+  also eval the image): the allowlist from the manifests (every module on:
+  `git/*`, `mail/*`, `ftp/*`); a disabled module's secrets refused; `llm/*`,
+  `ssh/*` refused even if a manifest gives them consumers; undeclared and
+  malformed names refused; the image's `nixontab.secrets` has the same
+  patterns.
 
 ### Covered (ad-hoc Chromium)
 

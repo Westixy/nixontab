@@ -9,15 +9,15 @@
 - L40: Technical documentation
   - L42: Where it starts
   - L57: Part A: the module overhaul
-  - L204: Part B: the marketplace
-  - L346: Phasing
-  - L358: Owner decisions (decided 2026-12-01)
-- L398: Dependencies
-- L409: Known problems
-- L421: TODO
-- L431: Tests
-  - L433: Covered
-  - L447: Not covered
+  - L205: Part B: the marketplace
+  - L347: Phasing
+  - L359: Owner decisions (decided 2026-12-01)
+- L399: Dependencies
+- L410: Known problems
+- L420: TODO
+- L430: Tests
+  - L432: Covered
+  - L446: Not covered
 
 <!-- /index -->
 
@@ -195,9 +195,10 @@ enforced yet) is enforced by the server.
   packages → the per-user image (module-protocol.md, "Applying a
   configuration": the image built and cached by configuration hash).
 - `params.*.consumers` → `nixontab.secrets` in the image **and** the page's
-  allowlist: `GUEST_SECRETS` in `ui/src/guestsecrets.ts` becomes computed from
-  the enabled modules' manifests (today a static list). `NEVER_IN_GUEST`
-  (`llm/*`, `ssh/*`) stays absolute, whatever a manifest declares.
+  allowlist (**done 2026-12-01**): `nix/secrets.nix` reads the manifests,
+  `ui/src/guestsecrets.ts` computes the patterns of the enabled modules.
+  `NEVER_IN_GUEST` (`llm/*`, `ssh/*`) stays absolute, whatever a manifest
+  declares.
 - `provides.files`, directives, index → written live in the session (as
   today's himalaya config).
 
@@ -415,8 +416,6 @@ monthly cap, a GitHub App.
 - Declared network hosts cannot be enforced (one global egress policy), and the
   guest's secret rule has known limits (an allowed program that prints its
   secret); a listing must say so rather than promise it.
-- `guestsecrets.ts` is a static list: a module with a new secret consumer needs
-  a code change until A7.
 
 ## TODO
 

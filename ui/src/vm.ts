@@ -1,7 +1,8 @@
 import { ago, autoSave, dropSession, loadSession, saveSession, savedSession, sessionOwner, type SessionMeta } from './session'
 import { Vault } from './vault'
 import { SshAgent } from './sshagent'
-import { guestMayRead } from './guestsecrets'
+import { guestMayRead, guestPatterns } from './guestsecrets'
+import { loadCatalog } from './catalog'
 
 // The VM: unkernel (Linux compiled to WebAssembly) running the NixOS image,
 // in a worker, loaded at runtime (not bundled) from /vendor/unkernel.
@@ -442,7 +443,23 @@ function holdLock(name: string): Promise<boolean> {
 
 /** The guest's secrets (nix/secrets.nix): nixontab-secretd asks here, over vsock; only guestMayRead names (guestsecrets.ts). */
 const SECRETS_PORT = 6420
+
+/** What the guest may read now: the enabled modules' secrets with guest consumers (a few seconds' cache). */
+function guestAllowlist(vault: Vault): () => Promise<string[]> {
+  let cached: { at: number; patterns: Promise<string[]> } | null = null
+  return () => {
+    if (!cached || Date.now() - cached.at > 5_000) {
+      const patterns = Promise.all([loadCatalog(), vault.modules()]).then(([cat, cfg]) =>
+        guestPatterns(cat.manifests, (m) => !!(cfg[m.legacyId] as { enabled?: boolean } | undefined)?.enabled))
+      patterns.catch(() => { cached = null })
+      cached = { at: Date.now(), patterns }
+    }
+    return cached.patterns
+  }
+}
+
 function serveSecrets(kernel: Kernel, vault: Vault) {
+  const allowed = guestAllowlist(vault)
   const vsock = (kernel as any).vsock
   if (!vsock) return console.warn('no vsock: the guest gets no secrets')
   vsock.listen(SECRETS_PORT, async (conn: { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array | string>; close(): void }) => {
@@ -457,7 +474,7 @@ function serveSecrets(kernel: Kernel, vault: Vault) {
       }
       const { name, program } = JSON.parse(text)
       // The guest's own check can be skipped from inside the VM: the page's is the one that counts.
-      if (!guestMayRead(String(name))) throw new Error(`secret ${JSON.stringify(String(name).slice(0, 80))} is not for the guest`)
+      if (!guestMayRead(String(name), await allowed())) throw new Error(`secret ${JSON.stringify(String(name).slice(0, 80))} is not for the guest`)
       const value = await vault.reveal(String(name), `guest ${String(program).slice(0, 160)}`)
       let bin = ''
       for (const b of value) bin += String.fromCharCode(b)

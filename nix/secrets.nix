@@ -15,6 +15,21 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.nixontab.secrets;
+
+  # The modules' secrets the guest's programs read (A7 in
+  # doc/functionnalities/module-marketplace.md): every secret param with
+  # `consumers` in a manifest of ui/public/modules/, `mail/{id}` → `mail/*`,
+  # its consumers as packages (a consumer is a nixpkgs attribute name). The
+  # page allows the same patterns, for the enabled modules (ui/src/guestsecrets.ts).
+  modulesDir = ../ui/public/modules;
+  manifests = map (id: builtins.fromJSON (builtins.readFile (modulesDir + "/${id}/module.json")))
+    (builtins.fromJSON (builtins.readFile (modulesDir + "/index.json"))).modules;
+  pattern = s: lib.concatStrings (map (x: if builtins.isList x then "*" else x) (builtins.split "\\{[^}]+}" s));
+  english = t: if builtins.isString t then t else t.en;
+  fromManifests = lib.listToAttrs (lib.concatMap (m: map (p: {
+    name = pattern p.secret;
+    value = { description = "${m.id}: ${english p.label}"; programs = map (c: pkgs.${c}) p.consumers; };
+  }) (lib.filter (p: p.kind == "secret" && p.consumers != [ ]) m.params)) manifests);
   port = 6420;
   user = "user";
 
@@ -178,15 +193,13 @@ in
   };
 
   config = {
-    nixontab.secrets."git/*" = {
-      description = "git over HTTPS: a token for the host (git-credential-nixontab)";
-      programs = [ config.programs.git.package ];
-    };
-    # Mail (the mail-account module): himalaya reads mail/<account> through
-    # its auth.cmd; the page writes its config (ui/src/sessionconfig.ts).
-    nixontab.secrets."mail/*" = {
-      description = "mail accounts: the password, read by himalaya only";
-      programs = [ pkgs.himalaya ];
+    # The modules' (mail/* for himalaya, ftp/* for lftp…), from their
+    # manifests; and git's, not a module yet.
+    nixontab.secrets = fromManifests // {
+      "git/*" = {
+        description = "git over HTTPS: a token for the host (git-credential-nixontab)";
+        programs = [ config.programs.git.package ];
+      };
     };
     programs.git.enable = true;
     programs.git.config.credential.helper = "nixontab";
