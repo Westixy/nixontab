@@ -13,9 +13,9 @@
 - L123: Dependencies
 - L128: Known problems
 - L132: TODO
-- L185: Tests
-  - L187: Covered
-  - L191: Not covered
+- L197: Tests
+  - L199: Covered
+  - L203: Not covered
 
 <!-- /index -->
 
@@ -168,8 +168,20 @@ revisit if needed:
   devices of one user, 7 checks). Left: per-device exceptions (a phone may
   want a smaller machine than the laptop), conflict handling (last write
   wins).
-- **Next steps, in order**: D. onboarding; E. the Courrier space; F. visible
-  states, the design system, admin.
+- **Step D, the onboarding (done 2026-12-01)**: a new user (no module on,
+  never onboarded) lands on four steps instead of Home, whatever page the
+  Bureau was opened on: welcome and language; "What do you want to do?" (the
+  services and projects of the catalogue, in plain words); connecting each
+  chosen one (its form, a first instance already open, "Later" always
+  possible, saved as it goes); meeting Baloo (the assistant's form: engine,
+  model, key). Done once: `onboarded` in the user's settings (step C), so not
+  again on another device. The page is not redrawn when the Bureau's info
+  reloads (its steps are its own state). Tested: `tests/ui-onboarding.mjs`
+  (9 checks). Left: Baloo greeting the user and proposing a first task (needs
+  the persona in IronClaw); Home's checklist is still there for what was
+  skipped.
+- **Next steps, in order**: E. the Courrier space; F. visible states, the
+  design system, admin.
 - **Step 1 (in progress, 2026-12-01)**: the information architecture as a
   clickable mock-up (a private Design artifact; its sources are kept out of git
   in `.ux-mockup/`): the map (where each setting goes), Startup (who + go),

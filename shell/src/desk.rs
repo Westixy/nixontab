@@ -76,6 +76,9 @@ extern "C" {
     /// The key's actions (newKey, toServer, keep, unlock, unlockPasskey): the key's new state.
     #[wasm_bindgen(method, catch, js_name = keyAction)]
     async fn key_action(this: &DeskBridge, name: &str, arg: JsValue) -> Result<JsValue, JsValue>;
+    /// The onboarding is done (remembered in the user's settings).
+    #[wasm_bindgen(method, js_name = finishOnboarding)]
+    fn finish_onboarding(this: &DeskBridge);
     /// Run a module's test command in the VM: `{ ok, output }` (ui/src/desk.ts).
     #[wasm_bindgen(method, catch, js_name = testConnection)]
     async fn test_connection(this: &DeskBridge, command: JsValue, values: JsValue) -> Result<JsValue, JsValue>;
@@ -353,6 +356,13 @@ struct Info {
     /// The machine's bounds on this device and the choice for the next start.
     #[serde(default)]
     next: Option<NextStart>,
+    /// The user went through the onboarding (or had set things up before it existed).
+    #[serde(default = "yes")]
+    onboarded: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The user's age key, as the page tells it (each key action gives it again).
@@ -393,6 +403,8 @@ struct NextStart {
 
 #[derive(Clone, PartialEq)]
 enum Page {
+    /// A new user's first steps: language, what they want to do, connect it, Baloo.
+    Onboarding,
     Home,
     Admin,
     /// Réglages, at `Desk::section`.
@@ -448,6 +460,12 @@ impl Desk {
                     Ok(info) => {
                         if !d.dirty.get_untracked() {
                             d.config.set(if info.modules.is_object() { info.modules.clone() } else { json!({}) });
+                        }
+                        let first = d.info.with_untracked(Option::is_none);
+                        // A new user: the first steps, whatever page the Bureau was asked to open on
+                        // (a lean machine opens Réglages › Connexions).
+                        if first && !info.onboarded {
+                            d.page.set(Page::Onboarding);
                         }
                         d.info.set(Some(info));
                     }
@@ -717,14 +735,21 @@ fn view_desk(d: Desk) -> impl IntoView {
                         </div>
                     }
                 })}
-                {move || match d.info.get() {
+                {move || {
+                    // The pages are drawn again when the info changes (a save, a reload), but
+                    // not the onboarding: its steps are its own state.
+                    let page = d.page.get();
+                    if page != Page::Onboarding { d.info.track(); }
+                    match d.info.with_untracked(Option::is_some).then_some(()) {
                     None => view! { <div class="loading"><span class="spinner"></span>{tr("Loading…")}</div> }.into_any(),
-                    Some(_) => match d.page.get() {
+                    Some(_) => match page {
+                        Page::Onboarding => view_onboarding(d).into_any(),
                         Page::Home => view_home(d).into_any(),
                         Page::Admin => view_admin(d).into_any(),
                         Page::Settings => view_settings(d).into_any(),
                         Page::Space(s) => view_space(d, s).into_any(),
                     },
+                    }
                 }}
             </main>
             <aside class="assist">
@@ -739,6 +764,160 @@ fn view_desk(d: Desk) -> impl IntoView {
                 <div class="assist-body" node_ref=assist_ref></div>
             </aside>
             {move || d.toast.get().map(|(ok, msg)| view! { <div class="toast" class:bad=!ok>{msg}</div> })}
+        </div>
+    }
+}
+
+// --- onboarding ----------------------------------------------------------------------
+
+/// Save the configuration now (the onboarding's steps save as they go).
+fn save_now(d: Desk, then: impl FnOnce() + 'static) {
+    let cfg = d.config.get_untracked();
+    let bridge = d.bridge.get_value();
+    spawn_local(async move {
+        let params = js_sys::JSON::parse(&cfg.to_string()).unwrap_or(JsValue::NULL);
+        match bridge.save_modules(params).await {
+            Ok(_) => {
+                d.dirty.set(false);
+                d.reload();
+                then();
+            }
+            Err(e) => d.notify(false, err_text(e)),
+        }
+    });
+}
+
+/// A new user's first steps (ux-overhaul.md, proposal 3): the language, what
+/// they want to do (in plain words, from the modules' manifests), connecting
+/// those one by one, then Baloo. Skippable at every step; done once, for the
+/// user (their settings, on the server).
+fn view_onboarding(d: Desk) -> impl IntoView {
+    let step = RwSignal::new(0usize);
+    let chosen = RwSignal::new(Vec::<String>::new());
+    let at = RwSignal::new(0usize); // which chosen module is being connected
+    let catalog: Vec<ModuleDef> = d.info.with_untracked(|i| i.as_ref().map(|i| i.catalog.clone()).unwrap_or_default());
+    let choices: Vec<ModuleDef> = catalog.iter().filter(|m| m.kind != "agent").cloned().collect();
+    let assistant = catalog.iter().find(|m| m.kind == "agent").cloned();
+    let finish = move || {
+        d.bridge.get_value().finish_onboarding();
+        d.page.set(Page::Home);
+    };
+    let fr = crate::i18n::lang() == crate::i18n::Lang::Fr;
+    let lang_btn = move |code: &'static str, label: &'static str, on: bool| view! {
+        <button type="button" class="card choice" class:selected=on on:click=move |_| d.bridge.get_value().set_language(code)>
+            <b>{label}</b>
+        </button>
+    };
+    let dots = move || view! {
+        <div class="onb-dots">{(0..4).map(|i| view! { <span class:on=move || { step.get() == i } class:done=move || { step.get() > i }></span> }).collect_view()}</div>
+    };
+    view! {
+        <div class="onboarding">
+            {dots}
+            {move || match step.get() {
+                0 => view! {
+                    <section class="onb-step">
+                        <h1>{tr("Welcome")}</h1>
+                        <p class="lead">{tr("Mowgli is your machine in this tab, with Baloo, an assistant who takes care of your mail, your accounting and your websites. A few questions and you are set.")}</p>
+                        <h2>{tr("Your language")}</h2>
+                        <div class="cards choices two">{lang_btn("fr", "Français", fr)}{lang_btn("en", "English", !fr)}</div>
+                        <footer>
+                            <button type="button" class="ghost" on:click=move |_| finish()>{tr("Skip, I will look around")}</button>
+                            <button type="button" class="primary" on:click=move |_| step.set(1)>{tr("Continue")}</button>
+                        </footer>
+                    </section>
+                }.into_any(),
+                1 => {
+                    let choices = choices.clone();
+                    let catalog_ids = catalog.clone();
+                    view! {
+                        <section class="onb-step">
+                            <h1>{tr("What do you want to do?")}</h1>
+                            <p class="lead">{tr("Pick what you need; you can add the rest later in Settings › Connections.")}</p>
+                            <div class="cards choices">
+                                {choices.into_iter().map(|m| {
+                                    let id = m.id.clone();
+                                    let id2 = m.id.clone();
+                                    view! {
+                                        <button type="button" class="card choice module" class:selected=move || chosen.with(|c| c.contains(&id))
+                                            on:click=move |_| chosen.update(|c| if let Some(p) = c.iter().position(|x| *x == id2) { c.remove(p); } else { c.push(id2.clone()); })>
+                                            <span class=format!("badge-ico {}", m.icon) inner_html=icon(&m.icon)></span>
+                                            <span class="module-txt"><b>{m.name.get()}</b><small>{m.summary.get()}</small></span>
+                                        </button>
+                                    }
+                                }).collect_view()}
+                            </div>
+                            <footer>
+                                <button type="button" class="ghost" on:click=move |_| step.set(0)>{tr("Back")}</button>
+                                <button type="button" class="primary" on:click=move |_| {
+                                    let ids = chosen.get_untracked();
+                                    if ids.is_empty() { step.set(3); return; }
+                                    for id in &ids {
+                                        // A module with instances (a mailbox, a site) starts with one, its form open.
+                                        let fresh = catalog_ids.iter().find(|m| &m.id == id).filter(|m| m.instances.is_some()).map(|m| {
+                                            Value::Object(m.fields.iter().filter_map(|f| f.default.clone().map(|v| (f.key.clone(), json!(v)))).collect())
+                                        });
+                                        d.update_module(id, |o| {
+                                            o.insert("enabled".into(), json!(true));
+                                            if let Some(fresh) = fresh {
+                                                let list = o.entry("instances").or_insert_with(|| json!([]));
+                                                if list.as_array().is_some_and(Vec::is_empty) { list.as_array_mut().unwrap().push(fresh); }
+                                            }
+                                        });
+                                    }
+                                    at.set(0);
+                                    save_now(d, move || step.set(2));
+                                }>{move || if chosen.with(Vec::is_empty) { tr("Nothing for now") } else { tr("Continue") }}</button>
+                            </footer>
+                        </section>
+                    }.into_any()
+                }
+                2 => {
+                    let catalog = catalog.clone();
+                    view! {
+                        <section class="onb-step">
+                            {move || {
+                                let ids = chosen.get();
+                                let i = at.get().min(ids.len().saturating_sub(1));
+                                let m = ids.get(i).and_then(|id| catalog.iter().find(|m| &m.id == id)).cloned();
+                                let last = i + 1 >= ids.len();
+                                m.map(|m| view! {
+                                    <h1>{trf("Connect {0}", &[&m.name.get()])}<small class="onb-count">{format!(" {}/{}", i + 1, ids.len())}</small></h1>
+                                    <p class="lead">{tr("Fill in what you know; passwords go to your encrypted vault. \"Later\" is fine too.")}</p>
+                                    {view_module(d, m, false)}
+                                    <footer>
+                                        <button type="button" class="ghost" on:click=move |_| if last { step.set(3) } else { at.set(i + 1) }>{tr("Later")}</button>
+                                        <button type="button" class="primary" on:click=move |_| {
+                                            let next = move || if last { step.set(3) } else { at.set(i + 1) };
+                                            if d.dirty.get_untracked() { save_now(d, next) } else { next() }
+                                        }>{tr("Save and continue")}</button>
+                                    </footer>
+                                })
+                            }}
+                        </section>
+                    }.into_any()
+                }
+                _ => {
+                    let assistant = assistant.clone();
+                    view! {
+                        <section class="onb-step">
+                            <h1>{tr("Meet Baloo")}</h1>
+                            <p class="lead">{tr("Baloo reads, sorts and prepares; he always asks before anything leaves your machine (sending a mail, publishing, paying). He needs a model to think with.")}</p>
+                            {assistant.map(|m| {
+                                let id = m.id.clone();
+                                if !d.enabled(&id) { d.update_module(&id, |o| { o.insert("enabled".into(), json!(true)); }); }
+                                view_module(d, m, false)
+                            })}
+                            <footer>
+                                <button type="button" class="ghost" on:click=move |_| finish()>{tr("Later")}</button>
+                                <button type="button" class="primary" on:click=move |_| {
+                                    if d.dirty.get_untracked() { save_now(d, finish) } else { finish() }
+                                }>{tr("Finish")}</button>
+                            </footer>
+                        </section>
+                    }.into_any()
+                }
+            }}
         </div>
     }
 }

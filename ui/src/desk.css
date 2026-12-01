@@ -351,3 +351,20 @@
   .desk .knob input { grid-column: 1 / 3; grid-row: 2; }
   .desk .knob small { grid-column: 1 / 3; }
 }
+
+/* The onboarding (desk.rs, view_onboarding): one step at a time, centred. */
+.desk .onboarding { max-width: 760px; margin: 0 auto; padding: 28px 8px 40px; display: flex; flex-direction: column; gap: 18px; }
+.desk .onb-dots { display: flex; gap: 6px; justify-content: center; }
+.desk .onb-dots span { width: 28px; height: 4px; border-radius: 2px; background: var(--panel-2); }
+.desk .onb-dots span.done { background: color-mix(in srgb, var(--accent, #4f8cff) 45%, transparent); }
+.desk .onb-dots span.on { background: var(--accent, #4f8cff); }
+.desk .onb-step { display: flex; flex-direction: column; gap: 14px; }
+.desk .onb-step h1 { margin: 0; font-size: 26px; }
+.desk .onb-step h2 { margin: 6px 0 0; font-size: 14px; color: var(--dim); font-weight: 600; }
+.desk .onb-step .lead { margin: 0; color: var(--dim); font-size: 15px; line-height: 1.5; }
+.desk .onb-count { font-size: 14px; color: var(--dim); font-weight: 500; }
+.desk .cards.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.desk .cards.choices.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 420px; }
+.desk .card.choice { text-align: left; cursor: pointer; }
+.desk .card.choice.selected { outline: 2px solid var(--accent, #4f8cff); outline-offset: -2px; }
+.desk .onb-step footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }

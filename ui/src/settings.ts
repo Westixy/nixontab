@@ -16,7 +16,8 @@ const KEYS = {
   language: { key: 'nixontab.lang', json: false },
   interface: { key: 'nixontab.ui', json: false },
   machine: { key: 'nixontab.vm.settings', json: true },
-  layout: { key: 'nixontab.wm', json: true }
+  layout: { key: 'nixontab.wm', json: true },
+  onboarded: { key: 'nixontab.onboarded', json: true }
 } as const
 type Name = keyof typeof KEYS
 
@@ -26,6 +27,8 @@ export interface Settings {
   interface?: 'user' | 'code'
   machine?: { cpus?: number; memoryMiB?: number; diskGiB?: number; keep?: boolean }
   layout?: Record<string, unknown>
+  /** The user went through the onboarding (the Bureau's first steps). */
+  onboarded?: boolean
 }
 
 /** Talks to nixontabd as the user (the vault's authenticated fetch). */

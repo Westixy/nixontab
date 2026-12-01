@@ -14,6 +14,8 @@ import { loadCatalog as loadModuleCatalog, type Catalog } from './catalog'
 import { settingsChanged } from './settings'
 
 const UI_KEY = 'nixontab.ui'
+const ONBOARDED_KEY = 'nixontab.onboarded'
+const onboarded = () => { try { return localStorage.getItem(ONBOARDED_KEY) === 'true' } catch { return true } }
 export type Interface = 'user' | 'code'
 
 /** The interface chosen last (the boot menu changes it). */
@@ -140,6 +142,8 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
         machine: { cpus: settings.cpus, memoryMiB: settings.memoryMiB, diskGiB: settings.diskGiB ?? null, persistence: vm.persistence, resumed: vm.resumed, keepBlocked: ctx.keepBlocked ?? null },
         // The Bureau reads the format 2 manifests (shell/src/desk.rs, ModuleDef from ManifestDef).
         catalog: cat.manifests,
+        // The first steps: not for a user who had already set things up (a module on).
+        onboarded: onboarded() || Object.values(modules as Record<string, any>).some((m) => m?.enabled === true),
         modules,
         secrets,
         sshPublicKey: ssh,
@@ -192,6 +196,10 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
       location.reload()
     },
     setStartInterface: (ui: Interface) => rememberInterface(ui),
+    finishOnboarding: () => {
+      try { localStorage.setItem(ONBOARDED_KEY, 'true') } catch {}
+      settingsChanged(0)
+    },
     // Réglages › Connexions › "Test the connection": a module's test command
     // (its manifest's `test.command`, `{param}` from the instance's values), as
     // the user in the VM, on the saved settings (the session's files).

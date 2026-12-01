@@ -6,7 +6,7 @@
 //! ```json
 //! { "version": 1, "language": "fr", "interface": "user",
 //!   "machine": { "cpus": 4, "memoryMiB": 2048, "diskGiB": 8, "keep": true },
-//!   "layout": { … the window manager's state … } }
+//!   "layout": { … the window manager's state … }, "onboarded": true }
 //! ```
 //!
 //! `GET /api/settings` (`{}` when none yet), `PUT /api/settings` (the whole
@@ -36,6 +36,7 @@ pub fn check(doc: &Value) -> Result<(), String> {
             "version" => v == VERSION,
             "language" => v == "en" || v == "fr",
             "interface" => v == "user" || v == "code",
+            "onboarded" => v.is_boolean(),
             "machine" => {
                 let m = v.as_object().ok_or("machine: an object")?;
                 for (mk, mv) in m {
