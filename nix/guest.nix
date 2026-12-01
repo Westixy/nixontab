@@ -113,6 +113,12 @@ in
   users.users.root.initialHashedPassword = "";
   # Lean: nothing besides NixOS's essentials and Nix (no perl, rsync,
   # strace, man pages, command-not-found).
+  # "My secrets" as environment variables (ui/src/customsecrets.ts): written by
+  # the page at each session start, sourced by every login shell.
+  environment.extraInit = ''
+    if [ -r /run/nixontab/user-env ]; then . /run/nixontab/user-env; fi
+  '';
+
   environment.defaultPackages = lib.mkDefault [ ];
   documentation.man.enable = false;
   documentation.info.enable = false;

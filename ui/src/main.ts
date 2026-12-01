@@ -196,6 +196,8 @@ wm.register({
 }, ui === 'code')
 void vm.booted.then(() => wm.setState(vm.persistence === 'memory' ? 'throwaway' : 'ready'))
 ;(window as any).nixontab.wm = wm
+// Devtools and tests: write the session again (its files, the user's secrets) as after a save.
+;(window as any).nixontab.refreshSession = () => refreshSession(ctx)
 const openGuestPort = (port: number, opts: { title?: string; path?: string } = {}) => {
   const id = `guest:${port}`
   wm.register({

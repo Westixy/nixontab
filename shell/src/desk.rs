@@ -162,6 +162,8 @@ fn field_problem(f: &FieldDef, v: &str) -> Option<String> {
         "url" if !(v.starts_with("https://") || v.starts_with("http://")) => tr("an address starting with https://"),
         "hostport" if !is_hostport(v) => tr("a server name, and its port after a colon if needed"),
         "slug" if !v.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || v.len() > 32 => tr("lowercase letters, digits and -"),
+        "file-path" if !(v.starts_with('/') && !v.ends_with('/') && !v.split('/').any(|p| p == ".." || p == ".")
+            && !["/nix", "/proc", "/sys", "/dev"].iter().any(|p| v == *p || v.starts_with(&format!("{p}/")))) => tr("a full path, like /home/user/.config/app/token (not in /nix, /proc, /sys, /dev)"),
         _ if f.pattern.as_ref().is_some_and(|p| !js_sys::RegExp::new(p, "").test(v)) => tr("lowercase letters, digits and -"),
         _ => return None,
     };

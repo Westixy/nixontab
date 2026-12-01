@@ -107,7 +107,10 @@ const catalog = await loadCatalogFrom(fromDisk);
 // Texts shown to the user (labels, help, placeholders) may be reworded since; the
 // structure (ids, fields, types, options' values, secrets' names) is as frozen.
 const noHelp = (v) => JSON.parse(JSON.stringify(v, (k, x) => (["help", "label", "placeholder"].includes(k) ? undefined : x)));
-assert.deepEqual(noHelp({ version: catalog.version, modules: catalog.modules }), noHelp(read(path.join(root, "tests/fixtures/catalog-v1.json"))), "the adapted catalogue differs from catalog-v1.json");
+// The modules of catalog-v1.json are as they were; later ones (My secrets…) are new, not compared.
+const fixture = read(path.join(root, "tests/fixtures/catalog-v1.json"));
+const old = new Set(fixture.modules.map((m) => m.id));
+assert.deepEqual(noHelp({ version: catalog.version, modules: catalog.modules.filter((m) => old.has(m.id)) }), noHelp(fixture), "the adapted catalogue differs from catalog-v1.json");
 assert.deepEqual(catalog.manifests.map((m) => m.id), index.modules, "the manifests keep index.json's order");
 assert.ok(catalog.manifests.every((m) => !("$schema" in m)), "the manifests without $schema");
 

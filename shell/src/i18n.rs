@@ -245,6 +245,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "No message." => "Aucun message.",
         "(no subject)" => "(sans objet)",
         "More" => "Plus",
+        "a full path, like /home/user/.config/app/token (not in /nix, /proc, /sys, /dev)" => "un chemin complet, comme /home/user/.config/app/token (pas dans /nix, /proc, /sys, /dev)",
         "Welcome" => "Bienvenue",
         "Mowgli is your machine in this tab, with Baloo, an assistant who takes care of your mail, your accounting and your websites. A few questions and you are set." => "Mowgli, c'est ta machine dans cet onglet, avec Baloo, un assistant qui s'occupe de ton courrier, de ta compta et de tes sites. Quelques questions et c'est parti.",
         "Your language" => "Ta langue",

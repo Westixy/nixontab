@@ -12,6 +12,7 @@ import {
 } from './sessionconfig'
 import { loadCatalog as loadModuleCatalog, type Catalog } from './catalog'
 import { settingsChanged } from './settings'
+import { applyCustomSecrets } from './customsecrets'
 
 const UI_KEY = 'nixontab.ui'
 const ONBOARDED_KEY = 'nixontab.onboarded'
@@ -88,6 +89,10 @@ export async function refreshSession(ctx: SessionCtx): Promise<void> {
   const input = await sessionInput(ctx)
   await ctx.vm.booted
   await writeSessionConfig(ctx.vm, buildSessionConfig(input), homeFiles(input)).catch((e) => console.warn('session-config:', e))
+  // The user's own secrets (files, environment variables): customsecrets.ts.
+  await applyCustomSecrets(ctx.vm, ctx.vault, input.modules)
+    .then((r) => { if (r.skipped.length) console.info('my secrets: not written (no value, or the vault is locked):', r.skipped.join(', ')) })
+    .catch((e) => console.warn('my secrets:', e))
   const a = input.modules.assistant
   if (!a?.enabled || !ctx.vault.unlocked) return
   const names = new Set((await ctx.vault.list().catch(() => [])).map((s) => s.name))

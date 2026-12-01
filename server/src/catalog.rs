@@ -38,6 +38,14 @@ fn is_host(h: &str) -> bool {
     !h.is_empty() && h.len() <= 253 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
+/// A file in the machine a module may write: absolute, no `..`, not in /nix, /proc, /sys or /dev.
+pub fn is_file_path(v: &str) -> bool {
+    v.starts_with('/') && !v.ends_with('/') && v.len() <= 512
+        && !v.split('/').any(|p| p == ".." || p == ".")
+        && !["/nix", "/proc", "/sys", "/dev"].iter().any(|p| v == *p || v.starts_with(&format!("{p}/")))
+        && !v.chars().any(|c| c.is_control())
+}
+
 fn is_hostport(s: &str) -> bool {
     match s.rsplit_once(':') {
         Some((h, p)) => is_host(h) && p.parse::<u16>().is_ok_and(|p| p > 0),
@@ -63,6 +71,7 @@ fn check_value(param: &Value, v: &str) -> Result<(), String> {
         "url" => (v.starts_with("https://") || v.starts_with("http://")) && !v.contains(char::is_whitespace),
         "hostport" => is_hostport(v),
         "path" => !v.contains('\0'),
+        "file-path" => is_file_path(v),
         "model" => v.len() <= 128 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-/".contains(&b)),
         "select" => param["options"].as_array().is_some_and(|o| o.iter().any(|o| o["value"] == v)),
         _ => false,
@@ -245,7 +254,7 @@ mod tests {
     fn loads_the_built_ins() {
         let c = cat();
         let ids: Vec<&str> = c.manifests.iter().map(|m| m["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["mowgli/assistant", "mowgli/himalaya", "mowgli/dolibarr", "mowgli/website"]);
+        assert_eq!(ids, ["mowgli/assistant", "mowgli/himalaya", "mowgli/dolibarr", "mowgli/website", "mowgli/secrets"]);
         assert!(c.manifests.iter().all(|m| m.get("$schema").is_none()));
     }
 
@@ -269,7 +278,9 @@ mod tests {
             "mail": { "enabled": true, "instances": [{ "id": "perso", "address": "me@example.ch", "imap": "imap.example.ch:993",
                 "smtp": "", "sendTo": "a@b.ch, c@d.ch", "security": "auto", "login": "" }] },
             "compta": { "enabled": false, "values": { "url": "https://compta.example.ch", "user": "baloo" } },
-            "sites": { "instances": [{ "id": "site", "publish": "ftp", "source": "ftp.host.ch", "path": "/www" }] }
+            "sites": { "instances": [{ "id": "site", "publish": "ftp", "source": "ftp.host.ch", "path": "/www" }] },
+            "secrets": { "enabled": true, "instances": [{ "id": "gh", "as": "file", "target": "/home/user/.config/gh/token", "mode": "0640" },
+                { "id": "api", "as": "env", "variable": "API_TOKEN" }] }
         });
         c.check_v1(&ok).unwrap();
         for (bad, why) in [
@@ -287,6 +298,12 @@ mod tests {
             (json!({ "assistant": { "values": { "engine": "gpt" } } }), "not a valid select"),
             (json!({ "compta": { "values": { "url": "javascript:alert(1)" } } }), "not a valid url"),
             (json!({ "compta": { "values": { "apiKey": "x" } } }), "a secret has no place"),
+            (json!({ "secrets": { "instances": [{ "id": "a", "as": "file", "target": "/nix/store/x" }] } }), "not a valid file-path"),
+            (json!({ "secrets": { "instances": [{ "id": "a", "as": "file", "target": "/home/user/../../etc/x" }] } }), "not a valid file-path"),
+            (json!({ "secrets": { "instances": [{ "id": "a", "as": "file", "target": "relative/x" }] } }), "not a valid file-path"),
+            (json!({ "secrets": { "instances": [{ "id": "a", "as": "file", "mode": "999" }] } }), "does not match"),
+            (json!({ "secrets": { "instances": [{ "id": "a", "as": "env", "variable": "1BAD" }] } }), "does not match"),
+            (json!({ "secrets": { "instances": [{ "id": "a", "value": "hunter2" }] } }), "a secret has no place"),
         ] {
             let e = c.check_v1(&bad).expect_err(&bad.to_string());
             assert!(e.contains(why), "{bad}: {e}");
