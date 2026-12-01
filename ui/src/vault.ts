@@ -152,6 +152,12 @@ export class Vault {
    * with the user's LLM keys added by the server. Key held by the user: we
    * decrypt the keys here and the grant keeps them (server memory only).
    */
+  /** A web server in the VM on its own origin (server/src/proxy.rs): its URL, and the page's ticket. */
+  async proxyOpen(port: number): Promise<{ url: string; ticket: string }> {
+    const r = await this.api('proxy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ port }) })
+    return r.json()
+  }
+
   async llmGrant(): Promise<string> {
     const keys: Record<string, string> = {}
     if (this.account.mode === 'user' && this.held) {

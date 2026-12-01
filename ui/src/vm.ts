@@ -18,10 +18,18 @@ export interface Kernel {
   exec(file: string, args?: readonly string[], opts?: ExecOptions): Promise<{ stdout: string; stderr: string; exitCode: number | null; signal: number | null }>
   exec(file: string, args: readonly string[] | undefined, opts: ExecOptions & { encoding: 'buffer' }): Promise<{ stdout: Uint8Array; stderr: Uint8Array; exitCode: number | null; signal: number | null }>
   spawn(file?: string, args?: readonly string[], opts?: PtyOptions): Promise<Pty>
+  /** A byte stream to TCP `port` on the guest's 127.0.0.1 (kwtty's CONNECT): rejects with ECONNREFUSED when nothing listens. */
+  connect(port: number, opts?: { timeout?: number; signal?: AbortSignal }): Promise<GuestSocket>
   sync(opts?: { timeout?: number }): Promise<boolean>
   snapshot(opts?: { dropCaches?: boolean }): Promise<unknown>
   stop(): Promise<unknown>
   readonly exited: Promise<{ code: number; reason?: string }>
+}
+export interface GuestSocket {
+  readonly readable: ReadableStream<Uint8Array>
+  readonly writable: WritableStream<Uint8Array>
+  close(): Promise<void>
+  readonly closed: Promise<'closed' | 'reset'>
 }
 interface SpawnOptions { cwd?: string; user?: string | number; env?: Record<string, string>; timeout?: number; signal?: AbortSignal }
 interface ExecOptions extends SpawnOptions { input?: Uint8Array | string; encoding?: 'utf8' | 'buffer'; maxBuffer?: number }

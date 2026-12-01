@@ -1,0 +1,288 @@
+//! Port proxy: a web server in the VM (127.0.0.1:<port> in the guest) on its
+//! own origin, `p<port>-<token>.<the site's host>`, so a guest app never runs
+//! on nixontab's origin (doc/functionnalities/port-proxy.md).
+//!
+//!   browser ──HTTP── nixontabd ──WebSocket── the page ──kernel.connect(port)── guest
+//!
+//! - `POST /api/proxy {port}` (Bearer): `{ url, ticket }`. The token in the
+//!   host name is the capability to reach that port; the ticket (not in any
+//!   URL a guest app sees) is the page's.
+//! - `GET /api/proxy/{ticket}/control` (WebSocket): the page's control line.
+//!   For each connection the server sends `{"open":"<id>"}`; the proxy lives
+//!   as long as this line (the tab).
+//! - `GET /api/proxy/{ticket}/conn/{id}` (WebSocket): the page pipes it to
+//!   `kernel.connect(port)`: raw bytes both ways (binary messages).
+//!
+//! Requests on a proxy host are sent over that stream with hyper's client
+//! (HTTP/1.1, upgrades included: WebSocket and SSE work).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Json;
+use axum::body::Body;
+use axum::extract::ws::{Message, WebSocket};
+use axum::extract::{Path, Request, State, WebSocketUpgrade};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use futures_util::{SinkExt, StreamExt};
+use hyper_util::rt::TokioIo;
+use serde::Deserialize;
+use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::AppState;
+
+/// How long the page has to open a connection's stream.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
+/// Most proxies a user may have open at once.
+const MAX_PER_USER: usize = 16;
+
+struct Proxy {
+    user: String,
+    port: u16,
+    token: String,
+    /// The page's control line, once it is connected.
+    control: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    /// Connections waiting for the page's stream, by id.
+    pending: Mutex<HashMap<String, oneshot::Sender<WebSocket>>>,
+}
+
+#[derive(Default)]
+pub struct Proxies {
+    by_token: Mutex<HashMap<String, Arc<Proxy>>>,
+    by_ticket: Mutex<HashMap<String, Arc<Proxy>>>,
+}
+
+impl Proxies {
+    fn remove(&self, p: &Proxy) {
+        self.by_token.lock().unwrap().remove(&p.token);
+        self.by_ticket.lock().unwrap().retain(|_, q| q.token != p.token);
+    }
+}
+
+/// `p<port>-<token>` from a Host header (`p3000-ab12….localhost:8080`).
+fn parse_host(host: &str) -> Option<(u16, &str)> {
+    let label = host.split('.').next()?;
+    let rest = label.strip_prefix('p')?;
+    let (port, token) = rest.split_once('-')?;
+    let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
+    (token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())).then_some((port, token))
+}
+
+/// `127.0.0.1:8080`, `[::1]:8080`: no subdomain possible.
+fn is_ip(host: &str) -> bool {
+    let name = host.rsplit_once(':').filter(|(h, p)| !h.ends_with(':') && p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
+    name.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok()
+}
+
+/// The site's host with a proxy label in front: `localhost:8080` → `p3000-tok.localhost:8080`.
+fn proxy_host(site_host: &str, port: u16, token: &str) -> String {
+    format!("p{port}-{token}.{site_host}")
+}
+
+#[derive(Deserialize)]
+pub struct OpenRequest {
+    port: u16,
+}
+
+/// `POST /api/proxy {port}`: a new proxy for this user's VM.
+pub async fn open(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<OpenRequest>) -> Response {
+    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    let Some(user) = token.and_then(|t| state.store.auth(t)) else {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no or bad token" }))).into_response();
+    };
+    if req.port == 0 {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "port: 1 to 65535" }))).into_response();
+    }
+    let Some(site_host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()).filter(|h| parse_host(h).is_none()) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "no Host" }))).into_response();
+    };
+    if is_ip(site_host) {
+        let msg = "guest services need a host name (open the site at localhost or its domain, not an IP address)";
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response();
+    }
+    let proxies = &state.proxies;
+    let open = proxies.by_token.lock().unwrap().values().filter(|p| p.user == user.id).count();
+    if open >= MAX_PER_USER {
+        return (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": "too many open guest ports" }))).into_response();
+    }
+    let token = hex::encode(rand::random::<[u8; 16]>());
+    let ticket = hex::encode(rand::random::<[u8; 24]>());
+    let proxy = Arc::new(Proxy {
+        user: user.id.clone(),
+        port: req.port,
+        token: token.clone(),
+        control: Mutex::new(None),
+        pending: Mutex::default(),
+    });
+    proxies.by_token.lock().unwrap().insert(token.clone(), proxy.clone());
+    proxies.by_ticket.lock().unwrap().insert(ticket.clone(), proxy);
+    tracing::info!(user = %user.id, port = req.port, "proxy: open");
+    let scheme = if headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https") { "https" } else { "http" };
+    let url = format!("{scheme}://{}/", proxy_host(site_host, req.port, &token));
+    ([("cache-control", "no-store")], Json(json!({ "url": url, "ticket": ticket }))).into_response()
+}
+
+/// `GET /api/proxy/{ticket}/control`: the page's control line.
+pub async fn control(State(state): State<AppState>, Path(ticket): Path<String>, ws: WebSocketUpgrade) -> Response {
+    let Some(proxy) = state.proxies.by_ticket.lock().unwrap().get(&ticket).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    ws.on_upgrade(move |socket| async move {
+        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+        *proxy.control.lock().unwrap() = Some(tx);
+        let (mut sink, mut stream) = socket.split();
+        loop {
+            tokio::select! {
+                out = rx.recv() => match out {
+                    Some(text) => if sink.send(Message::Text(text.into())).await.is_err() { break },
+                    None => break,
+                },
+                msg = stream.next() => match msg {
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    _ => {}
+                },
+            }
+        }
+        tracing::info!(user = %proxy.user, port = proxy.port, "proxy: closed");
+        state.proxies.remove(&proxy);
+    })
+}
+
+/// `GET /api/proxy/{ticket}/conn/{id}`: a connection's stream from the page.
+pub async fn conn(State(state): State<AppState>, Path((ticket, id)): Path<(String, String)>, ws: WebSocketUpgrade) -> Response {
+    let Some(proxy) = state.proxies.by_ticket.lock().unwrap().get(&ticket).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(waiting) = proxy.pending.lock().unwrap().remove(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    ws.on_upgrade(move |socket| async move {
+        let _ = waiting.send(socket);
+    })
+}
+
+/// Ask the page for a stream to the guest's port; bridged to a tokio duplex.
+async fn stream(proxy: &Proxy) -> Result<tokio::io::DuplexStream, String> {
+    let id = hex::encode(rand::random::<[u8; 12]>());
+    let (tx, rx) = oneshot::channel();
+    proxy.pending.lock().unwrap().insert(id.clone(), tx);
+    let sent = proxy.control.lock().unwrap().as_ref().is_some_and(|c| c.send(json!({ "open": id }).to_string()).is_ok());
+    if !sent {
+        proxy.pending.lock().unwrap().remove(&id);
+        return Err("the page that runs this VM is not connected".into());
+    }
+    let ws = match tokio::time::timeout(OPEN_TIMEOUT, rx).await {
+        Ok(Ok(ws)) => ws,
+        _ => {
+            proxy.pending.lock().unwrap().remove(&id);
+            return Err("the page did not open the connection".into());
+        }
+    };
+    let (ours, theirs) = tokio::io::duplex(256 * 1024);
+    tokio::spawn(pump(ws, ours));
+    Ok(theirs)
+}
+
+/// WebSocket (binary messages) ⇄ byte stream. A close or a text message from
+/// the page ends it (the page sends its error as the close reason).
+async fn pump(ws: WebSocket, io: tokio::io::DuplexStream) {
+    let (mut sink, mut stream) = ws.split();
+    let (mut rd, mut wr) = tokio::io::split(io);
+    let up = async {
+        while let Some(Ok(msg)) = stream.next().await {
+            match msg {
+                Message::Binary(b) => if wr.write_all(&b).await.is_err() { break },
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+        let _ = wr.shutdown().await;
+    };
+    let down = async {
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            match rd.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => if sink.send(Message::Binary(bytes::Bytes::copy_from_slice(&buf[..n]))).await.is_err() { break },
+            }
+        }
+        let _ = sink.send(Message::Close(None)).await;
+    };
+    tokio::join!(up, down);
+}
+
+fn bad_gateway(msg: &str) -> Response {
+    (StatusCode::BAD_GATEWAY, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], format!("nixontab: {msg}\n")).into_response()
+}
+
+/// Outermost layer: a request on a proxy host goes to the guest, the rest to the site.
+pub async fn middleware(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let Some((port, token)) = host.as_deref().and_then(parse_host) else {
+        return next.run(req).await;
+    };
+    let proxy = state.proxies.by_token.lock().unwrap().get(token).cloned();
+    let Some(proxy) = proxy.filter(|p| p.port == port) else {
+        return (StatusCode::NOT_FOUND, "nixontab: no such guest service (closed, or the tab is gone)\n").into_response();
+    };
+    let mut resp = match forward(&proxy, req).await {
+        Ok(r) => r,
+        Err(e) => bad_gateway(&e),
+    };
+    // Shown in a frame of the cross-origin isolated page (COEP require-corp).
+    let h = resp.headers_mut();
+    h.insert("cross-origin-embedder-policy", HeaderValue::from_static("require-corp"));
+    h.insert("cross-origin-resource-policy", HeaderValue::from_static("cross-origin"));
+    resp
+}
+
+async fn forward(proxy: &Proxy, mut req: Request) -> Result<Response, String> {
+    let io = stream(proxy).await?;
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(io))
+        .await
+        .map_err(|e| format!("guest port {}: {e}", proxy.port))?;
+    tokio::spawn(async move {
+        let _ = conn.with_upgrades().await;
+    });
+    let upgrade = req.headers().contains_key(header::UPGRADE).then(|| hyper::upgrade::on(&mut req));
+    let mut resp = sender
+        .send_request(req)
+        .await
+        .map_err(|e| format!("nothing answers on port {} in the VM ({e})", proxy.port))?;
+    if resp.status() == StatusCode::SWITCHING_PROTOCOLS {
+        if let Some(client_side) = upgrade {
+            let guest_side = hyper::upgrade::on(&mut resp);
+            tokio::spawn(async move {
+                if let (Ok(a), Ok(b)) = (client_side.await, guest_side.await) {
+                    let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(a), &mut TokioIo::new(b)).await;
+                }
+            });
+        }
+    }
+    Ok(resp.map(Body::new))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts() {
+        let t = "0123456789abcdef0123456789abcdef";
+        assert_eq!(parse_host(&format!("p3000-{t}.localhost:8080")), Some((3000, t)));
+        assert_eq!(parse_host(&format!("p3000-{t}.nixontab.example")), Some((3000, t)));
+        assert_eq!(parse_host("localhost:8080"), None);
+        assert_eq!(parse_host(&format!("p0-{t}.localhost")), None);
+        assert_eq!(parse_host(&format!("p70000-{t}.localhost")), None);
+        assert_eq!(parse_host("p3000-short.localhost"), None);
+        assert_eq!(parse_host(&format!("p3000-{}.localhost", t.to_uppercase())), None);
+        assert!(is_ip("127.0.0.1:8080") && is_ip("[::1]:8080") && is_ip("10.0.0.1"));
+        assert!(!is_ip("localhost:8080") && !is_ip("nixontab.example"));
+        assert_eq!(proxy_host("localhost:8080", 3000, t), format!("p3000-{t}.localhost:8080"));
+    }
+}

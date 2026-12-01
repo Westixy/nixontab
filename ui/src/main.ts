@@ -11,6 +11,7 @@ import { PENDING_KEY, prepareVm, rememberSettings, startVm, type Settings, type 
 import { loadShell } from './shell'
 import { WindowManager } from './wm'
 import { mountForest } from './forest'
+import { PortProxy, mountGuestService } from './portproxy'
 import './wm.css'
 
 const shell = await loadShell()
@@ -181,6 +182,18 @@ wm.register({
 }, ui === 'code')
 void vm.booted.then(() => wm.setState(vm.persistence === 'memory' ? 'throwaway' : 'ready'))
 ;(window as any).nixontab.wm = wm
+// The guest's web servers, each on its own origin, in a window (port-proxy.md).
+const ports = new PortProxy(vm.kernel, prepared.vault)
+const openGuestPort = (port: number, opts: { title?: string; path?: string } = {}) => {
+  const id = `guest:${port}`
+  wm.register({
+    id, title: opts.title ?? `localhost:${port}`,
+    mount: (body) => mountGuestService(body, ports.service(port), opts.path,
+      fr ? { reload: 'Recharger', tab: 'Ouvrir dans un nouvel onglet' } : undefined)
+  })
+  return wm.open(id)
+}
+Object.assign((window as any).nixontab, { ports, openGuestPort })
 const workbench = ui === 'code' ? wm.open('code') : Promise.resolve()
 
 await Promise.all([vm.booted, workbench])

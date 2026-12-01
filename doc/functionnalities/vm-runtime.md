@@ -13,9 +13,9 @@
 - L69: Dependencies
 - L80: Known problems
 - L95: TODO
-- L108: Tests
-  - L110: Covered
-  - L117: Not covered
+- L107: Tests
+  - L109: Covered
+  - L116: Not covered
 
 <!-- /index -->
 
@@ -100,10 +100,9 @@ bundled); Bun/Node import `dist/node.mjs`. `checkSupport()` must pass
 
 - Server-side sessions under Bun (the same image, the user's disk;
   `createKernel` in Node mode); remote `nix develop` on them.
-- **Port proxy**: reach the guest's servers from the page (over
-  `vm.fetch`/`connect`), shown in a window or an iframe: a site's dev server
-  (website.md), IronClaw's WebUI (agent-ironclaw.md), any guest service's page
-  (window-manager.md).
+- **Port proxy**: done in [port-proxy.md](port-proxy.md) (its own origin per
+  port, through nixontabd); left: the Bureau entries and a Chromium run with
+  the VM, see its TODO.
 
 ## Tests
 

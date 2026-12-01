@@ -49,7 +49,7 @@ interface takes them by the hand. Every choice below defaults to that user.
 | Reload from the interface without restarting the OS | vm-runtime.md (restart services / apply a new configuration in place) |
 | Snapshots of what matters only: configs, secrets, the current work; not the Nix store nor files outside the workspace | [light-snapshots.md](light-snapshots.md) (design) |
 | A tool to run flakeBOM + flakeAudit at run time (not only at image build) | [module-architecture.md](module-architecture.md#todo) (open question: flakeBOM / flakeAudit) |
-| See a guest's web app in the page (a browser / iframe on the VM's localhost) | [vm-runtime.md](vm-runtime.md#todo) (the port proxy) |
+| See a guest's web app in the page (a browser / iframe on the VM's localhost) | [port-proxy.md](port-proxy.md) (partial: done without the Bureau entries) |
 
 And the full UI/UX overhaul (settings consolidated, menus and protocol
 rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
@@ -62,6 +62,7 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 | Persistence | working | [persistence.md](persistence.md) | The user's state kept, the Nix store as a cache, the rest throwaway (kw-init) |
 | Suspend and resume | working | [suspend-resume.md](suspend-resume.md) | The running machine saved (encrypted) when the tab hides, resumed in seconds |
 | Network (WISP) | working | [network-wisp.md](network-wisp.md) | The VM's TCP through nixontabd's WISP relay, with an egress policy |
+| Port proxy | partial | [port-proxy.md](port-proxy.md) | A web server in the VM in a window, on its own origin (`p<port>-<token>.<host>`) |
 | Accounts | partial | [accounts.md](accounts.md) | Anonymous browser user, then username + password; no SSO yet |
 | Vault and secrets | working | [vault.md](vault.md) | Per-user age key (held by the server, or by the user + passkey) |
 | Guest secrets | working | [guest-secrets.md](guest-secrets.md) | `nixontab-secret` in the VM: declared secrets, per program, from the vault |

@@ -178,3 +178,11 @@
 .wm-term { position: absolute; inset: 8px 4px 4px 10px; }
 .wm-term .xterm, .wm-term .xterm-viewport, .wm-term .xterm-screen { background: transparent !important; }
 .wm-term .xterm-viewport { scrollbar-width: thin; scrollbar-color: #333 transparent; }
+
+/* A guest web app (portproxy.ts): an address bar over a frame on its own origin. */
+.wm-body.nx-guest { display: flex; flex-direction: column; padding: 0; }
+.nx-guest-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--wm-line); background: var(--wm-head); color: var(--wm-dim); font-size: 12px; }
+.nx-guest-bar code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-guest-bar button, .nx-guest-bar a { border: 0; background: none; color: var(--wm-dim); cursor: pointer; text-decoration: none; font-size: 14px; padding: 2px 6px; border-radius: 6px; }
+.nx-guest-bar button:hover, .nx-guest-bar a:hover { background: var(--wm-line); color: var(--wm-fg); }
+.nx-guest iframe { flex: 1; width: 100%; border: 0; background: #fff; }

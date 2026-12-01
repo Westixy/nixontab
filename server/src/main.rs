@@ -4,6 +4,7 @@
 //! - `/wisp/`         WISP relay: the VM's TCP connections, over a WebSocket
 //! - `/llm-relay/…`   same-origin relay for LLM endpoints without CORS
 //! - `/api/…`         the page's (anonymous, for now) user and their secrets, in age
+//! - `p<port>-<token>.<host>`  a web server in the VM, on its own origin (proxy.rs)
 //! - `llm.internal`   in the guest, over WISP: an LLM endpoint with the user's key
 //!
 //! Later: accounts, per-user configs and builds, binary cache.
@@ -12,6 +13,7 @@ mod api;
 mod github;
 mod llm;
 mod policy;
+mod proxy;
 mod relay;
 mod secrets;
 mod wisp;
@@ -22,7 +24,7 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State, WebSocketUpgrade};
 use axum::response::Response;
-use axum::routing::{any, get};
+use axum::routing::{any, get, post};
 use clap::Parser;
 use axum::http::{HeaderName, HeaderValue};
 use tower_http::services::ServeDir;
@@ -75,6 +77,7 @@ pub struct AppState {
     pub store: Arc<secrets::Store>,
     pub grants: Arc<llm::Grants>,
     pub github: Arc<github::Flows>,
+    pub proxies: Arc<proxy::Proxies>,
     pub github_client_id: Option<String>,
     pub admins: Arc<Vec<String>>,
     pub http: reqwest::Client,
@@ -97,6 +100,7 @@ async fn main() {
         relay: Arc::new(relay::Relay::new(args.relay_hosts.clone())),
         grants: Arc::default(),
         github: Arc::default(),
+        proxies: Arc::default(),
         github_client_id: args.github_client_id.clone(),
         admins: Arc::new(args.admins.clone()),
         http: reqwest::Client::builder().build().expect("http client"),
@@ -106,7 +110,10 @@ async fn main() {
     let app = api::router()
         .route("/wisp/", get(wisp_upgrade))
         .route("/llm-relay/{host}/{*path}", any(relay::handle))
-        .with_state(state)
+        .route("/api/proxy", post(proxy::open))
+        .route("/api/proxy/{ticket}/control", get(proxy::control))
+        .route("/api/proxy/{ticket}/conn/{id}", get(proxy::conn))
+        .with_state(state.clone())
         // ServeDir answers Range requests: the guest image is read lazily.
         .fallback_service(ServeDir::new(&site).append_index_html_on_directories(true))
         // Cross-origin isolation: shared memory, so the kernel gets several CPUs.
@@ -117,7 +124,9 @@ async fn main() {
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("cross-origin-embedder-policy"),
             HeaderValue::from_static("require-corp"),
-        ));
+        ))
+        // Outermost: requests for a guest's web server (p<port>-<token>.<host>) skip the site.
+        .layer(axum::middleware::from_fn_with_state(state, proxy::middleware));
 
     let listener = tokio::net::TcpListener::bind(args.listen).await.expect("bind");
     tracing::info!("nixontab -> http://{}", args.listen);

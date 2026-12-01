@@ -22,6 +22,7 @@
 //! - `GET    /api/admin/users`        (admins) every user, no secrets
 //! - `POST   /api/admin/impersonate`  (admins) `{ id }`: a 1 h token to act as them (logged)
 //! - `POST   /api/github/{device,poll}` "Connect GitHub" (github.rs)
+//! - `POST   /api/proxy`              a web server in the VM on its own origin (proxy.rs)
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
