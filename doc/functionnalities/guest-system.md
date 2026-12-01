@@ -15,7 +15,7 @@
 - L104: TODO
 - L110: Tests
   - L112: Covered
-  - L119: Not covered
+  - L123: Not covered
 
 <!-- /index -->
 
@@ -115,6 +115,10 @@ there is none; `/etc/nixos` is persisted, so the user's edits stay.
   aarch64, 4 CPUs, root and `user` (home, sudo), DHCP, HTTPS, `nix-store -r`
   from the cache, a pty with its size.
 - `tests/session.mjs`: an image update (`.#image-next`, one more package).
+
+- `tests/vm-features.mjs` (Chromium, the VM): the message of the day and the
+  powerline prompt in an interactive login bash, no message in a plain
+  interactive one; the full image boots with a module on.
 
 ### Not covered
 

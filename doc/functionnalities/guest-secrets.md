@@ -12,8 +12,8 @@
 - L85: TODO
 - L90: Tests
   - L92: Covered
-  - L101: Covered (ad-hoc Chromium)
-  - L109: Not covered
+  - L106: Covered (ad-hoc Chromium)
+  - L114: Not covered
 
 <!-- /index -->
 
@@ -98,6 +98,11 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
   malformed names refused; the image's `nixontab.secrets` has the same
   patterns.
 
+- `tests/vm-features.mjs` (Chromium, the VM): a guest process asking vsock
+  6420 directly (bypassing secretd) for `llm/anthropic`, `ssh/id_ed25519` and
+  a disabled module's `mail/perso` is refused by the page; `git/github.com`
+  passes the allowlist (then: no such secret).
+
 ### Covered (ad-hoc Chromium)
 
 - `git credential fill` for `example.com` gets the token.
@@ -108,7 +113,5 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
 
 ### Not covered
 
-- In Chromium: a guest process asking vsock 6420 for `llm/anthropic` directly
-  (`socat - VSOCK-CONNECT:2:6420`) gets an error.
 - `file = true` secrets (none declared yet).
 - A locked vault (mode "user") while the guest asks.

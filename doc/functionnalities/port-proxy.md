@@ -1,6 +1,6 @@
 # Port proxy (guest web servers)
 
-**Status:** partial (server and page done, tested without a VM; not yet tried in Chromium with the VM; no Bureau entry yet)
+**Status:** partial (working and tested in Chromium with the VM; no Bureau entry yet)
 **Code:** `server/src/proxy.rs`, `ui/src/portproxy.ts`, `ui/src/main.ts` (`openGuestPort`), `ui/src/vault.ts` (`proxyOpen`), `ui/src/wm.css` (`.nx-guest`)
 
 ## Index
@@ -10,9 +10,9 @@
 - L59: Dependencies
 - L66: Known problems
 - L78: TODO
-- L88: Tests
-  - L90: Covered
-  - L100: Not covered
+- L87: Tests
+  - L89: Covered
+  - L104: Not covered
 
 <!-- /index -->
 
@@ -77,8 +77,7 @@ browser ──HTTP── nixontabd ──WebSocket── the page ──kernel.c
 
 ## TODO
 
-- Try it in Chromium with the VM (`python3 -m http.server 3000`, then IronClaw
-  `serve`).
+- IronClaw's `serve` through it.
 - Open it from the Bureau: the IronClaw module, a site's "Preview", a list of
   the guest's listening ports.
 - Keep-alive / idle timeout of the control line; close the windows when it
@@ -97,7 +96,11 @@ browser ──HTTP── nixontabd ──WebSocket── the page ──kernel.c
   CORP headers.
 - `proxy::tests::hosts` (cargo test): host parsing.
 
+- `tests/vm-features.mjs` (Chromium, the VM, the real nixontabd): a
+  `python -m http.server` in the VM reached at `p3000-<token>.localhost`
+  through nixontabd and `kernel.connect`, and shown in a window's frame (COEP
+  passes).
+
 ### Not covered
 
-- In Chromium with the VM: the frame under COEP, `kernel.connect`, a real
-  WebSocket app.
+- A real WebSocket app in the VM (the upgrade is covered without a VM).
