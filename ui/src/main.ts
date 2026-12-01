@@ -156,7 +156,7 @@ const ctx = {
 }
 const fr = lang() === 'fr'
 wm.register({
-  id: 'bureau', title: 'Wizard', closable: false,
+  id: 'bureau', title: 'Wizard', home: true,
   // A lean machine (no module enabled yet): the Wizard opens on Réglages ›
   // Connexions, where the user adds what they need (lean-image.md).
   mount: (body) => { startDesk(body, shell, { ...ctx, ui: 'user', ...(prepared.variant === 'lean' ? { startSettings: { section: 'connections' as const } } : {}) }) }

@@ -12,8 +12,10 @@ import { settingsChanged } from './settings'
 export interface WindowSpec {
   id: string
   title: string
-  /** The Bureau cannot be closed: everything else opens from it. */
+  /** false: no close button (none today: every window can be closed). */
   closable?: boolean
+  /** The home window (the Bureau): the brand reopens it, the empty desktop points to it. */
+  home?: boolean
   /** Docked on the right, outside the tiling (Baloo). */
   dock?: boolean
   /** A translucent, blurred window (the terminal): the desktop shows through. */
@@ -45,8 +47,8 @@ const GAP = 8
 const MIN_W = 280, MIN_H = 160
 
 const T = {
-  en: { search: 'Search', layoutTile: 'Tiling', layoutFloat: 'Floating', ready: 'Machine ready', starting: 'Starting…', throwaway: 'Throwaway session', personal: 'Personal', float: 'Float or tile', max: 'Maximise', restore: 'Restore', close: 'Close', open: 'Open', placeholder: 'Open a window, switch the layout…', tileAll: 'Tile the windows', floatAll: 'Float the windows', windows: 'Windows', resize: 'Resize' },
-  fr: { search: 'Rechercher', layoutTile: 'Mosaïque', layoutFloat: 'Flottant', ready: 'Machine prête', starting: 'Démarrage…', throwaway: 'Session jetable', personal: 'Perso', float: 'Faire flotter ou ranger', max: 'Agrandir', restore: 'Rétablir', close: 'Fermer', open: 'Ouvrir', placeholder: 'Ouvrir une fenêtre, changer la disposition…', tileAll: 'Ranger les fenêtres en mosaïque', floatAll: 'Faire flotter les fenêtres', windows: 'Fenêtres', resize: 'Redimensionner' }
+  en: { home: 'Open the Wizard', empty: 'No window open. Ctrl K opens one.', search: 'Search', layoutTile: 'Tiling', layoutFloat: 'Floating', ready: 'Machine ready', starting: 'Starting…', throwaway: 'Throwaway session', personal: 'Personal', float: 'Float or tile', max: 'Maximise', restore: 'Restore', close: 'Close', open: 'Open', placeholder: 'Open a window, switch the layout…', tileAll: 'Tile the windows', floatAll: 'Float the windows', windows: 'Windows', resize: 'Resize' },
+  fr: { home: 'Ouvrir le Wizard', empty: 'Aucune fenêtre ouverte. Ctrl K en ouvre une.', search: 'Rechercher', layoutTile: 'Mosaïque', layoutFloat: 'Flottant', ready: 'Machine prête', starting: 'Démarrage…', throwaway: 'Session jetable', personal: 'Perso', float: 'Faire flotter ou ranger', max: 'Agrandir', restore: 'Rétablir', close: 'Fermer', open: 'Ouvrir', placeholder: 'Ouvrir une fenêtre, changer la disposition…', tileAll: 'Ranger les fenêtres en mosaïque', floatAll: 'Faire flotter les fenêtres', windows: 'Fenêtres', resize: 'Redimensionner' }
 }
 
 // Small stroke icons (currentColor).
@@ -78,6 +80,7 @@ export class WindowManager {
   private snapEl: HTMLElement
   private chips: HTMLElement
   private phoneBar: HTMLElement
+  private emptyEl!: HTMLElement
   private layoutBtn: HTMLButtonElement
   private stateEl: HTMLElement
   private saved: Saved | null = null
@@ -88,7 +91,10 @@ export class WindowManager {
     root.classList.add('wm')
     root.innerHTML = ''
     const bar = el('header', 'wm-bar')
-    const brand = el('span', 'wm-brand', 'Mowgli')
+    // The brand reopens the home window (the Bureau) once closed.
+    const brand = button('wm-brand', 'Mowgli')
+    brand.title = this.t.home
+    brand.addEventListener('click', () => { const h = this.homeId(); if (h) void this.open(h) })
     const spaces = el('nav', 'wm-spaces')
     spaces.setAttribute('aria-label', 'Workspaces')
     spaces.append(button('wm-space on', this.t.personal))
@@ -105,6 +111,10 @@ export class WindowManager {
 
     const main = el('div', 'wm-main')
     this.area = el('div', 'wm-area')
+    // Every window closed: say how to get one back.
+    this.emptyEl = el('div', 'wm-empty')
+    this.emptyEl.hidden = true
+    this.area.append(this.emptyEl)
     this.snapEl = el('div', 'wm-snap')
     this.snapEl.hidden = true
     this.area.append(this.snapEl)
@@ -238,7 +248,25 @@ export class WindowManager {
   // --- placement ----------------------------------------------------------------
 
   /** Place every window; `animate` for a change the eye should follow (not while dragging). */
+  /** The home window's id (the Bureau), if one is registered. */
+  private homeId(): string | undefined {
+    return [...this.specs.values()].find((s) => s.home)?.id
+  }
+
   private arrange(animate = false) {
+    const none = this.order.length === 0
+    this.emptyEl.hidden = !none
+    if (none) {
+      const h = this.homeId()
+      this.emptyEl.innerHTML = ''
+      const p = el('p', '', this.t.empty)
+      this.emptyEl.append(p)
+      if (h) {
+        const b = button('wm-empty-open', `${this.t.open} · ${this.specs.get(h)!.title}`)
+        b.addEventListener('click', () => void this.open(h))
+        this.emptyEl.append(b)
+      }
+    }
     const phone = this.isPhone()
     this.root.classList.toggle('phone', phone)
     this.root.classList.toggle('animate', animate)
