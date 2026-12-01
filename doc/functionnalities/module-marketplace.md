@@ -11,13 +11,13 @@
   - L57: Part A: the module overhaul
   - L204: Part B: the marketplace
   - L346: Phasing
-  - L358: Owner decisions
-- L383: Dependencies
-- L394: Known problems
-- L406: TODO
-- L417: Tests
-  - L419: Covered
-  - L428: Not covered
+  - L358: Owner decisions (decided 2026-12-01)
+- L398: Dependencies
+- L409: Known problems
+- L421: TODO
+- L432: Tests
+  - L434: Covered
+  - L443: Not covered
 
 <!-- /index -->
 
@@ -355,30 +355,45 @@ account"), or by the user if the admin allowed it for them.
 | **M5** | any flake ref/URL (unknown tier), publisher signatures, update diffs and re-consent | M4, D4, D2 |
 | Later | organisation registries and sharing, Baloo-assisted install, server-run registry providers (D5), per-module egress enforcement | orgs, network policy |
 
-### Owner decisions
+### Owner decisions (decided 2026-12-01)
 
-Open; nothing after M0 starts before the ones it needs (Phasing column).
+- **D1. Vocabulary**: the architecture's types (A3 table: `secret`, `ai`,
+  `gitforge`, `host`, `mail`, `accounting`, `storage`, `ssh`, `mcp`) and
+  `kind` provider / agent / project; the ai-modules pages become
+  implementations.
+- **D2. Who may install**: a user installs built-in and curated modules alone;
+  known-publisher and unknown sources by an admin for the user's account, or
+  by the user if the admin allowed it for them.
+- **D3. The registry lives in this repository** (a `modules/` flake with its
+  `index.json`): an addition is a reviewed commit here. Its own repository
+  later if contributions grow.
+- **D4. No signatures**: `narHash` pins only (integrity, not origin). The
+  listing says so; signatures are a later step if third parties publish.
+- **D5. Server-side providers include the marketplace**: built-in and
+  curated providers may run on nixontabd, not only ours. **Consequence**: a
+  sandbox for provider code on the server (a process per provider, no
+  network but its declared hosts, its secrets only, resource limits: to
+  design before M3 lets one run there); unknown sources stay VM-only.
+- **D6. BOM / audit: open tools, report only** (bombon + sbomnix's
+  `vulnxscan`) during the test; later, block the base image in CI with an
+  expiring exceptions list. Never block a user's own image.
+- **D7. Per-user images on an aarch64 builder** the server delegates to, with
+  a binary cache; images cached by configuration hash, shared between users
+  with the same one.
+- **D8. `.mowgli/`**: the files take the interface's name (`.mowgli/`,
+  `mowgli-secret`…), migrated once with the rename; nixontab stays the
+  project's and repository's name.
+- **D9. Every id is namespaced**, built-ins too (`mowgli/mail`,
+  `mowgli/github`); third parties `publisher/id`. The built-ins' rename is
+  part of A6's migration (saved configurations, not vault names).
+- **D10. The manifest is a JSON file** (`module.json`) checked against the
+  schema and the derivation: listing the catalogue evaluates no code.
+- **D11. English required, French optional** for third-party texts (fallback
+  to English).
 
-- **D1. Vocabulary**: the type ids of A3 (architecture types win, ai-modules
-  pages become implementations), `kind` provider/agent/project.
-- **D2. Who may install what**: per tier, admin vs user (proposal in B5).
-- **D3. The registry**: where it lives (a GitHub repository, a flake on
-  nixontabd), its name, who curates and reviews.
-- **D4. Signatures**: minisign / SSH signatures / Sigstore, or git commit
-  signing plus `narHash` pins only.
-- **D5. Server-side providers from the marketplace**: run registry code on the
-  server at all (prep Q1), or VM-only for anything not built-in.
-- **D6. BOM / audit**: Determinate's FlakeBOM/FlakeAudit vs open tools
-  (bombon, sbomnix); report only, or block (base image only).
-- **D7. Per-user image builds**: where (the server, a builder), the cost, the
-  cache's lifetime; gates M4.
-- **D8. Names**: `.mowgli/` vs `.nixontab/`, `providers.lock`'s place, the
-  registry's name; migrate once, with the rename.
-- **D9. Module ids**: flat for built-ins, `publisher/id` for registry and web
-  modules?
-- **D10. Manifest source of truth in a flake**: a JSON file checked against the
-  derivation (proposed), or evaluated from Nix (`nix eval --json`).
-- **D11. Third-party texts**: English required, French optional (proposed)?
+Also decided the same day (module-architecture.md): technical gates for
+external effects, server-usable secrets by opt-in, the user's LLM key with a
+monthly cap, a GitHub App.
 
 ## Dependencies
 

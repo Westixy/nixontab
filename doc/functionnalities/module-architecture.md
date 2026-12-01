@@ -16,9 +16,9 @@
 - L194: Dependencies
 - L200: Known problems
 - L204: TODO
-- L231: Tests
-  - L233: Covered
-  - L237: Not covered
+- L250: Tests
+  - L252: Covered
+  - L256: Not covered
 
 <!-- /index -->
 
@@ -206,24 +206,43 @@ Why this shape:
 - The port proxy (vm-runtime.md), then the IronClaw window and the Claude
   Code module (agent engines above); retire the Rig agent after.
 
-Open questions for the design session:
+Decided on 2026-12-01 (the owner, question by question; the marketplace's
+own D1–D11 are in [module-marketplace.md](module-marketplace.md#owner-decisions-decided-2026-12-01)):
+
+- **Effects are not "yolo"**: access stays open (whoever has a provider or a
+  project uses all of it), but sending, publishing, pushing and paying pass a
+  **technical confirmation** (the user's click), enforced outside the prompt:
+  the MCP gateway, Claude Code's hooks, IronClaw's approvals.
+- **Server-usable secrets, by opt-in per secret**: with the key held by the
+  user, they can mark a secret "usable by the server" (encrypted to the
+  server's key too) so routines and deploys run without a tab; the rest
+  stays unreadable there.
+- **Provider code on the server, marketplace included** (D5): needs a server
+  sandbox per provider.
+- **flakeBOM / flakeAudit**: open tools, report only (D6).
+- **LLM usage: the user's own key** (or their Claude plan for Claude Code);
+  `llm.rs` meters it with a monthly cap the user sets, a warning at 80 %.
+- **GitHub: a GitHub App** (per-repository access, short-lived tokens), not
+  the OAuth App: github.md's "register the OAuth App" becomes "register the
+  GitHub App".
+- **Vocabulary** (D1) and **`.mowgli/`** (D8) for the project directory.
+
+Still open, for the design session:
 
 - Where do the MCP servers run: in the VM (next to the agents), on the server,
   in the page? Probably per provider (secrets server-side, git in the VM).
-- Access rules: **none for now (decided: "yolo")**: whoever has a provider or
-  a project uses all of it. Their shape (per provider, per project, per tool,
-  sharing) comes later.
-- flakeBOM / flakeAudit: which tools exactly, where in the image build, what
-  the audit blocks or only reports (test first).
+- Access rules' later shape (per provider, per project, per tool, sharing).
+- Where the BOM/audit runs in the image build (tools decided: D6).
 - Providers from the web: how the risk is shown to the user (the manifest's
   permissions before enabling), updates.
 - The `secret-provider` interface: get, list, put, rotate, and the permission
   model (which consumer may read which secret) — today's per-program rule.
 - `ai-provider`: where the model list and costs come from (provider API, a
-  catalogue), and budgets.
+  catalogue); the budget is the user's monthly cap (decided above).
 - `gitforge-provider`: the common interface (repos, PRs, issues) and how
   forge-specific features show.
-- The layout of a project's directory: **proposed above**, to validate.
+- The layout of a project's directory: **proposed above**, to validate
+  (its prefix is `.mowgli/`, D8).
 - Migration of today's modules and of the user's saved configuration: planned
   in [module-marketplace.md](module-marketplace.md) (A6), with the marketplace
   (sources, listings, `providers.lock`, trust tiers) and its owner decisions.
