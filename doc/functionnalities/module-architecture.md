@@ -16,9 +16,9 @@
 - L194: Dependencies
 - L200: Known problems
 - L204: TODO
-- L250: Tests
-  - L252: Covered
-  - L256: Not covered
+- L251: Tests
+  - L253: Covered
+  - L257: Not covered
 
 <!-- /index -->
 
@@ -226,11 +226,12 @@ own D1–D11 are in [module-marketplace.md](module-marketplace.md#owner-decision
   the OAuth App: github.md's "register the OAuth App" becomes "register the
   GitHub App".
 - **Vocabulary** (D1) and **`.mowgli/`** (D8) for the project directory.
+- **MCP servers run in the VM**, next to the agents. An `mcp` module may
+  also point to a remote MCP server (a URL outside, HTTP through WISP, its
+  token from the vault): the server is elsewhere, the connection is the VM's.
 
 Still open, for the design session:
 
-- Where do the MCP servers run: in the VM (next to the agents), on the server,
-  in the page? Probably per provider (secrets server-side, git in the VM).
 - Access rules' later shape (per provider, per project, per tool, sharing).
 - Where the BOM/audit runs in the image build (tools decided: D6).
 - Providers from the web: how the risk is shown to the user (the manifest's
