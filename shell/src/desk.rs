@@ -7,7 +7,7 @@
 //! the VM, the vault, nixontabd.
 //!
 //! Modules ("connections" for the user) come from a catalogue
-//! (ui/public/modules/catalog.json): fields (saved, no secrets, in the user's
+//! (ui/public/modules/<id>/module.json, loaded by ui/src/catalog.ts): fields (saved, no secrets, in the user's
 //! module configuration on nixontabd) and secrets (each saved in the vault,
 //! encrypted to the user's key).
 

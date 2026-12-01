@@ -10,6 +10,7 @@ import {
   agentInstructions, buildSessionConfig, homeFiles, sessionDirectives, setSessionDirectives, writeSessionConfig,
   type Directive, type Profile, type SessionConfigInput
 } from './sessionconfig'
+import { loadCatalog as loadModuleCatalog, type Catalog } from './catalog'
 
 const UI_KEY = 'nixontab.ui'
 export type Interface = 'user' | 'code'
@@ -22,8 +23,8 @@ export function rememberInterface(ui: Interface) {
   try { localStorage.setItem(UI_KEY, ui) } catch {}
 }
 
-let catalog: Promise<{ modules: any[] }> | null = null
-const loadCatalog = () => (catalog ??= fetch('modules/catalog.json').then((r) => r.json()))
+let catalog: Promise<Catalog> | null = null
+const loadCatalog = () => (catalog ??= loadModuleCatalog())
 let assistant: unknown = null
 /** Kept for the page's life (see mountAssistant). */
 let desk: DeskViewHandle | null = null

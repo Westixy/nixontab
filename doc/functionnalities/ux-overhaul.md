@@ -1,7 +1,7 @@
 # UI/UX overhaul (big TODO)
 
 **Status:** partial (decided 2026-11-30; proposals 1 and 2 implemented 2026-12-01: the Réglages page and the startup line; the rest planned)
-**Code:** all of the interface: `shell/src/` (splash, desk, agent), `ui/src/` (main, desk, vault, sessionconfig), `ui/public/modules/catalog.json`
+**Code:** all of the interface: `shell/src/` (splash, desk, agent), `ui/src/` (main, desk, vault, sessionconfig), `ui/public/modules/` (manifests)
 
 ## Index
 <!-- index -->
@@ -69,7 +69,7 @@ revisit if needed:
   "it connects"; secrets are raw names (`mail/sotil`).
 - **The spaces are placeholders** (Courrier, Sites, Compta): the user goes
   through Baloo or the terminal for everything.
-- **The protocol is duplicated**: `catalog.json` (UI), hard-coded TypeScript
+- **The protocol is duplicated**: the catalogue (UI, `ui/public/modules/`), hard-coded TypeScript
   (himalaya's config, index lines), `nix/secrets.nix` (permissions), docs; the
   spec (module-protocol.md) is not what runs.
 - **Baloo's panel** is narrow, its history is lost on reload, confirmations

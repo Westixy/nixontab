@@ -48,7 +48,7 @@ See doc/functionnalities/github.md (`/api/github/device`, `/api/github/poll`,
 
 ## TODO
 
-- Register the OAuth App (deferred): see [github.md](../functionnalities/github.md#todo).
+- Move to a GitHub App (decided 2026-12-01): see [github.md](../functionnalities/github.md#todo).
 - A forge API layer (repos, Pages, PRs); Gitea/Forgejo siblings.
 
 ## Tests

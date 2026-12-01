@@ -1,0 +1,65 @@
+{
+  "$schema": "../module.schema.json",
+  "manifest": 1,
+  "id": "assistant",
+  "name": {
+    "en": "Assistant",
+    "fr": "Assistant"
+  },
+  "icon": "assistant",
+  "summary": {
+    "en": "Your assistant: it reads your mail, updates your sites and keeps your accounts with you.",
+    "fr": "Ton assistant : il lit ton courrier, met à jour tes sites et tient ta compta avec toi."
+  },
+  "status": "available",
+  "fields": [
+    {
+      "key": "engine",
+      "label": {
+        "en": "Engine",
+        "fr": "Moteur"
+      },
+      "type": "select",
+      "default": "claude",
+      "options": [
+        {
+          "value": "claude",
+          "label": {
+            "en": "Claude (Anthropic)",
+            "fr": "Claude (Anthropic)"
+          }
+        },
+        {
+          "value": "ironclaw",
+          "label": {
+            "en": "IronClaw (soon)",
+            "fr": "IronClaw (bientôt)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "model",
+      "label": {
+        "en": "Model",
+        "fr": "Modèle"
+      },
+      "type": "text",
+      "default": "claude-sonnet-5-5",
+      "placeholder": "claude-sonnet-5-5"
+    }
+  ],
+  "secrets": [
+    {
+      "name": "llm/anthropic",
+      "label": {
+        "en": "Anthropic API key",
+        "fr": "Clé API Anthropic"
+      },
+      "help": {
+        "en": "console.anthropic.com → API keys. It stays encrypted; the machine never sees it.",
+        "fr": "console.anthropic.com → API keys. Elle reste chiffrée ; la machine ne la voit jamais."
+      }
+    }
+  ]
+}

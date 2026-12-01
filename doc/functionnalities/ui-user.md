@@ -1,7 +1,7 @@
 # User interface (Bureau)
 
 **Status:** partial (home, the Réglages page in four sections, admin; the spaces are placeholders)
-**Code:** `shell/src/desk.rs`, `shell/src/machine.rs`, `ui/src/desk.ts`, `ui/src/desk.css`, `ui/src/main.ts`, `ui/public/modules/catalog.json`
+**Code:** `shell/src/desk.rs`, `shell/src/machine.rs`, `ui/src/desk.ts`, `ui/src/desk.css`, `ui/src/main.ts`, `ui/public/modules/` (module manifests)
 
 ## Index
 <!-- index -->

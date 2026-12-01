@@ -10,9 +10,9 @@
 - L39: Dependencies
 - L43: Known problems
 - L48: TODO
-- L54: Tests
-  - L56: Covered
-  - L61: Not covered
+- L55: Tests
+  - L57: Covered
+  - L62: Not covered
 
 <!-- /index -->
 
@@ -47,9 +47,10 @@ guest's git credential helper finds it.
 
 ## TODO
 
-- **Deferred (decided 2026-11-30):** register the OAuth App (device flow enabled) and
-  pass its client id; then test end to end.
-- Finer scopes (a GitHub App instead of an OAuth App).
+- **A GitHub App instead of the OAuth App (decided 2026-12-01)**: access per
+  repository chosen by the user, short-lived tokens (refresh), its device
+  flow for the user token; register it, then test end to end. The OAuth App
+  is no longer registered.
 
 ## Tests
 

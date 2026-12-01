@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nixontab/modules/module.schema.json",
+  "title": "nixontab module manifest (format 1)",
+  "description": "One module of the built-in catalogue: ui/public/modules/<id>/module.json. Format 1 is today's catalogue entry as it was in catalog.json, plus `$schema` and `manifest` (dropped by the loader, ui/src/catalog.ts). Plan: doc/functionnalities/module-marketplace.md.",
+  "type": "object",
+  "required": ["manifest", "id", "name", "icon", "summary", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "manifest": { "const": 1, "description": "The manifest format." },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "description": "Also the directory's name and the key in the user's module configuration." },
+    "name": { "$ref": "#/$defs/text" },
+    "icon": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "An icon known to the Bureau (shell/src/desk.rs, icon())." },
+    "summary": { "$ref": "#/$defs/text" },
+    "status": { "type": "string", "enum": ["available"] },
+    "space": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "The module has a space in the Bureau." },
+    "instances": {
+      "type": "object",
+      "description": "The module has several instances (mailboxes, sites); `{instance}` in a secret name is the instance's idField value.",
+      "required": ["label", "add", "idField"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "$ref": "#/$defs/text" },
+        "add": { "$ref": "#/$defs/text" },
+        "idField": { "type": "string" }
+      }
+    },
+    "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+    "secrets": { "type": "array", "items": { "$ref": "#/$defs/secret" } }
+  },
+  "$defs": {
+    "text": {
+      "description": "A text, plain or one per language (English required).",
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "required": ["en"],
+          "additionalProperties": false,
+          "properties": { "en": { "type": "string" }, "fr": { "type": "string" } }
+        }
+      ]
+    },
+    "field": {
+      "type": "object",
+      "required": ["key", "label", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]*$" },
+        "label": { "$ref": "#/$defs/text" },
+        "type": { "type": "string", "enum": ["text", "email", "url", "select"] },
+        "default": { "type": "string" },
+        "placeholder": { "$ref": "#/$defs/text" },
+        "required": { "type": "boolean" },
+        "pattern": { "type": "string" },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["value", "label"],
+            "additionalProperties": false,
+            "properties": { "value": { "type": "string" }, "label": { "$ref": "#/$defs/text" } }
+          }
+        }
+      },
+      "if": { "properties": { "type": { "const": "select" } } },
+      "then": { "required": ["options"] }
+    },
+    "secret": {
+      "type": "object",
+      "required": ["name", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9._-]+(/([a-z0-9._-]+|\\{instance\\}))*$", "description": "A vault name; `{instance}` is replaced by the instance id." },
+        "label": { "$ref": "#/$defs/text" },
+        "help": { "$ref": "#/$defs/text" }
+      }
+    }
+  }
+}

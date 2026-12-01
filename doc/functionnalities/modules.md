@@ -1,21 +1,21 @@
 # Module system
 
 **Status:** partial (catalogue and configuration; no image built from them yet)
-**Code:** `ui/public/modules/catalog.json`, `server/src/secrets.rs` (`modules`, `set_modules`), `server/src/api.rs` (`/api/modules`), `shell/src/desk.rs` (Modules page)
+**Code:** `ui/public/modules/` (`index.json`, `<id>/module.json`, `module.schema.json`), `ui/src/catalog.ts` (loader), `server/src/secrets.rs` (`modules`, `set_modules`), `server/src/api.rs` (`/api/modules`), `shell/src/desk.rs` (Modules page)
 
 ## Index
 <!-- index -->
 - L22: TL;DR
 - L32: Technical documentation
-  - L34: Catalogue (`ui/public/modules/catalog.json`)
-  - L51: Configuration (per user, `GET|PUT /api/modules`)
-  - L61: Status of a module (Bureau)
-- L66: Dependencies
-- L76: Known problems
-- L84: TODO
-- L96: Tests
-  - L98: Covered
-  - L105: Not covered
+  - L34: Catalogue (`ui/public/modules/`)
+  - L58: Configuration (per user, `GET|PUT /api/modules`)
+  - L68: Status of a module (Bureau)
+- L73: Dependencies
+- L83: Known problems
+- L91: TODO
+- L103: Tests
+  - L105: Covered
+  - L114: Not covered
 
 <!-- /index -->
 
@@ -31,7 +31,14 @@ session start (guest-secrets.md).
 
 ## Technical documentation
 
-### Catalogue (`ui/public/modules/catalog.json`)
+### Catalogue (`ui/public/modules/`)
+
+One manifest per module, `ui/public/modules/<id>/module.json` (format 1,
+schema `module.schema.json`), listed in order by `index.json`; the loader
+(`ui/src/catalog.ts`) gives the Bureau `{ version, modules }`, the entries
+below (what `catalog.json` held until 2026-12-01). The overhaul (format 2,
+types, the server as source of truth) and the marketplace:
+[module-marketplace.md](module-marketplace.md).
 
 ```json
 { "id": "mail", "name": "Courrier", "icon": "mail", "summary": "…", "space": "courrier",
@@ -79,7 +86,7 @@ secret missing), **ready**.
   the VM): the base image pre-installs every catalogue module's packages
   (himalaya) and the page writes their files live; a module needing anything
   else cannot work yet.
-- The catalogue is static in the site; field patterns are not validated.
+- The catalogue is static in the site (served from `ui/public/modules/`); field patterns are not validated.
 
 ## TODO
 
@@ -97,6 +104,8 @@ secret missing), **ready**.
 
 ### Covered
 
+- `tests/catalog.mjs` (Node): the manifests against their schema, and the
+  loader's catalogue equal to the frozen `tests/fixtures/catalog-v1.json`.
 - `cargo test` `modules_are_kept_per_user`: empty by default, saved and read
   back, a non-object refused.
 - Chromium (ad-hoc, see ui-user.md): enable a module, fill it, save a
@@ -104,4 +113,4 @@ secret missing), **ready**.
 
 ### Not covered
 
-- Catalogue/config schema validation; several browsers editing at once.
+- Config schema validation (the catalogue's is covered); several browsers editing at once.
