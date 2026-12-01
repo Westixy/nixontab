@@ -574,6 +574,7 @@ fn icon(name: &str) -> &'static str {
         "github" => r#"<svg viewBox="0 0 24 24"><path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.4a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.3 1.3a11.4 11.4 0 0 0-6 0C6.6 2.6 5.6 2.9 5.6 2.9a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.2 9.3c0 4.6 2.8 5.7 5.5 6a3 3 0 0 0-.8 2.3V21"/></svg>"#,
         "machine" => r#"<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M9 19.5h6M12 16v3.5"/></svg>"#,
         "settings" => r#"<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>"#,
+        "search" => r#"<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>"#,
         "link" => r#"<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>"#,
         _ => r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>"#,
     }
@@ -1036,30 +1037,104 @@ fn view_home(d: Desk) -> impl IntoView {
 
 // --- Réglages ------------------------------------------------------------------------
 
+/// One entry of Réglages' list: its group, name, what it holds (shown under the
+/// section's title, and searched), more words the search finds it by.
+struct SettingsEntry {
+    section: Section,
+    group: &'static str,
+    name: &'static str,
+    hint: &'static str,
+    icon: &'static str,
+    words: &'static str,
+}
+
+fn settings_entries() -> [SettingsEntry; 4] {
+    [
+        SettingsEntry { section: Section::Me, group: tr("Personal"), name: tr("Me"), hint: tr("account, language, security"), icon: "account",
+            words: "account password sign out language french english security key vault passkey ssh compte mot de passe langue sécurité clé" },
+        SettingsEntry { section: Section::Machine, group: tr("System"), name: tr("Machine"), hint: tr("size, what is kept"), icon: "machine",
+            words: "cpu memory disk size erase throwaway startup code mode mémoire disque taille effacer démarrage" },
+        SettingsEntry { section: Section::Assistant, group: tr("System"), name: tr("Assistant"), hint: tr("personality, rules, model"), icon: "assistant",
+            words: "baloo personality directives rules model llm anthropic personnalité règles modèle" },
+        SettingsEntry { section: Section::Connections, group: tr("Integrations"), name: tr("Connections"), hint: tr("mail, git, accounting…"), icon: "link",
+            words: "mail imap smtp github git accounting dolibarr website ftp secrets courrier comptabilité site secrets" },
+    ]
+}
+
+/// Réglages, as a desktop settings app: a list on the left (searchable,
+/// grouped), the section on the right under its title.
 fn view_settings(d: Desk) -> impl IntoView {
-    let tabs = [
-        (Section::Me, tr("Me"), tr("account, language, security"), "account"),
-        (Section::Machine, tr("Machine"), tr("size, what is kept"), "machine"),
-        (Section::Assistant, tr("Assistant"), tr("personality, rules, model"), "assistant"),
-        (Section::Connections, tr("Connections"), tr("mail, git, accounting…"), "link"),
-    ];
+    let query = RwSignal::new(String::new());
+    let matches = move |e: &SettingsEntry| {
+        let q = query.get().trim().to_lowercase();
+        q.is_empty() || q.split_whitespace().all(|w| {
+            e.name.to_lowercase().contains(w) || e.hint.to_lowercase().contains(w) || e.words.contains(w)
+        })
+    };
+    let pick = move |s: Section| {
+        d.section.set(s);
+        d.open.set(None);
+    };
+    let info = d.info.get_untracked().unwrap_or_default();
+    let name = info.user.username.clone();
+    let initial = name.as_deref().and_then(|n| n.chars().next()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    let kind = match (&name, info.key.mode.as_str()) {
+        (None, _) => tr("Guest: bound to this browser"),
+        (Some(_), "user") => tr("Personal account · you hold your key"),
+        (Some(_), _) => tr("Personal account · key kept by the server"),
+    };
+    let current = move || settings_entries().into_iter().find(|e| e.section == d.section.get());
     view! {
-        <div class="page settings-page">
-            <header class="page-head"><div>
-                <h1>{tr("Settings")}</h1>
-                <p>{tr("Everything about you, your machine and Baloo, in one place.")}</p>
-            </div></header>
-            <div class="settings-layout">
-                <nav class="settings-tabs" role="tablist" aria-label=tr("Settings")>
-                    {tabs.into_iter().map(|(s, name, hint, ic)| view! {
-                        <button type="button" role="tab" class="settings-tab" class:on=move || d.section.get() == s
-                            aria-selected=move || (d.section.get() == s).to_string()
-                            on:click=move |_| { d.section.set(s); d.open.set(None) }>
-                            {ico(ic)}<span class="tab-txt"><b>{name}</b><small>{hint}</small></span>
-                        </button>
-                    }).collect_view()}
+        <div class="settings-app">
+            <aside class="settings-nav">
+                <div class="settings-search">
+                    {ico("search")}
+                    <input type="search" placeholder=tr("Find a setting") aria-label=tr("Find a setting")
+                        prop:value=move || query.get() on:input=move |e| query.set(event_target_value(&e))
+                        on:keydown=move |e| if e.key() == "Enter" {
+                            if let Some(first) = settings_entries().into_iter().find(|x| matches(x)) { pick(first.section) }
+                        }/>
+                </div>
+                <nav role="tablist" aria-label=tr("Settings")>
+                    {move || {
+                        let mut last = "";
+                        let mut out = Vec::new();
+                        for e in settings_entries().into_iter().filter(|e| matches(e)) {
+                            if e.group != last {
+                                last = e.group;
+                                out.push(view! { <div class="settings-group">{e.group}</div> }.into_any());
+                            }
+                            let s = e.section;
+                            out.push(view! {
+                                <button type="button" role="tab" class="settings-tab" class:on=move || d.section.get() == s
+                                    aria-selected=move || (d.section.get() == s).to_string() title=e.hint
+                                    on:click=move |_| pick(s)>
+                                    {ico(e.icon)}<span>{e.name}</span>
+                                </button>
+                            }.into_any());
+                        }
+                        if out.is_empty() {
+                            out.push(view! { <p class="settings-none">{tr("No setting matches.")}</p> }.into_any());
+                        }
+                        out
+                    }}
                 </nav>
+            </aside>
+            <div class="settings-main">
+                <header class="settings-account">
+                    <span class="avatar">{initial}</span>
+                    <div>
+                        <b>{name.unwrap_or_else(|| tr("Guest").into())}</b>
+                        <small>{kind}</small>
+                    </div>
+                </header>
                 <div class="settings-body" role="tabpanel">
+                    {move || current().map(|e| view! {
+                        <div class="subhead">
+                            <h2>{e.name}</h2>
+                            <p>{e.hint}</p>
+                        </div>
+                    })}
                     {move || match d.section.get() {
                         Section::Me => view_me(d).into_any(),
                         Section::Machine => view_machine(d).into_any(),
@@ -1136,13 +1211,17 @@ fn view_me(d: Desk) -> impl IntoView {
     let ssh2 = ssh.clone();
     view! {
         <div class="cards two">
-            <section class="card">
+            <section class="card" class:rows=info.user.username.is_some()>
                 <h2>{ico("account")}{tr("Account")}</h2>
                 {match info.user.username.clone() {
                     Some(name) => view! {
-                        <p class="big">{tr("Signed in as ")}<b>{name}</b></p>
-                        <p class="help">{tr("Your modules and your vault follow you on your other devices.")}</p>
-                        <button type="button" class="ghost" on:click=logout>{tr("Sign out of this browser")}</button>
+                        <div class="row">
+                            <div class="row-txt">
+                                <b>{tr("Signed in as ")}{name}</b>
+                                <small>{tr("Your modules and your vault follow you on your other devices.")}</small>
+                            </div>
+                            <button type="button" class="ghost" on:click=logout>{tr("Sign out of this browser")}</button>
+                        </div>
                         {view_password(d)}
                     }.into_any(),
                     None => view! {
@@ -1170,27 +1249,39 @@ fn view_me(d: Desk) -> impl IntoView {
                     }.into_any(),
                 }}
             </section>
-            <section class="card">
+            <section class="card rows">
                 <h2>{ico("language")}{tr("Language")}</h2>
-                <div class="tabs">
-                    <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::Fr}
-                        on:click=move |_| d.bridge.get_value().set_language("fr")>{tr("Français")}</button>
-                    <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::En}
-                        on:click=move |_| d.bridge.get_value().set_language("en")>{tr("English")}</button>
+                <div class="row">
+                    <div class="row-txt">
+                        <b>{tr("Language of the interface")}</b>
+                        <small>{tr("Changing it reloads the page (your session resumes).")}</small>
+                    </div>
+                    <div class="tabs">
+                        <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::Fr}
+                            on:click=move |_| d.bridge.get_value().set_language("fr")>{tr("Français")}</button>
+                        <button type="button" class:on={crate::i18n::lang() == crate::i18n::Lang::En}
+                            on:click=move |_| d.bridge.get_value().set_language("en")>{tr("English")}</button>
+                    </div>
                 </div>
-                <p class="help">{tr("Changing it reloads the page (your session resumes).")}</p>
             </section>
             {view_security(d, info.key.clone(), info.secrets.len())}
-            <section class="card">
+            <section class="card rows">
                 <h2>{ico("key")}{tr("SSH key")}</h2>
-                <p class="help">{tr("Your machine uses it for git and SSH; the private key stays in this page, never in the machine. Add the public key at your host or on GitHub.")}</p>
-                {match ssh {
-                    Some(k) => view! {
-                        <pre class="mono">{k}</pre>
+                <div class="row">
+                    <div class="row-txt">
+                        <b>{tr("Public key")}</b>
+                        <small>{tr("Your machine uses it for git and SSH; the private key stays in this page, never in the machine. Add the public key at your host or on GitHub.")}</small>
+                    </div>
+                    {ssh.is_some().then(|| view! {
                         <button type="button" class="ghost" on:click=move |_| { if let Some(k) = &ssh2 { d.bridge.get_value().copy(k); d.notify(true, tr("Copied")); } }>{tr("Copy")}</button>
-                    }.into_any(),
-                    None => view! { <p class="help">{tr("Available once your vault is unlocked.")}</p> }.into_any(),
-                }}
+                    })}
+                </div>
+                <div class="row">
+                    {match ssh {
+                        Some(k) => view! { <pre class="mono">{k}</pre> }.into_any(),
+                        None => view! { <p class="help">{tr("Available once your vault is unlocked.")}</p> }.into_any(),
+                    }}
+                </div>
             </section>
         </div>
     }
@@ -1231,15 +1322,26 @@ fn view_password(d: Desk) -> impl IntoView {
             <input type="password" autocomplete=auto prop:value=move || sig.get() on:input=move |e| sig.set(event_target_value(&e))/></div>
     };
     view! {
-        <Show when=move || open.get()
-            fallback=move || view! { <button type="button" class="ghost" on:click=move |_| open.set(true)>{tr("Change my password")}</button> }>
-            <div class="form">
-                {field(tr("Current password"), "current-password", current)}
-                {field(tr("New password"), "new-password", new)}
-                {field(tr("New password, again"), "new-password", again)}
-                <p class="help">{tr("At least 10 characters. Your other browsers will be signed out.")}</p>
-                <button type="button" class="primary" disabled=move || busy.get() on:click=submit>{tr("Change my password")}</button>
-                <button type="button" class="ghost" on:click=move |_| open.set(false)>{tr("Cancel")}</button>
+        <div class="row">
+            <div class="row-txt">
+                <b>{tr("Password")}</b>
+                <small>{tr("At least 10 characters. Your other browsers will be signed out.")}</small>
+            </div>
+            <Show when=move || !open.get()>
+                <button type="button" class="ghost" on:click=move |_| open.set(true)>{tr("Change my password")}</button>
+            </Show>
+        </div>
+        <Show when=move || open.get()>
+            <div class="row form-row">
+                <div class="form narrow">
+                    {field(tr("Current password"), "current-password", current)}
+                    {field(tr("New password"), "new-password", new)}
+                    {field(tr("New password, again"), "new-password", again)}
+                    <div class="row-actions">
+                        <button type="button" class="primary" disabled=move || busy.get() on:click=submit>{tr("Change my password")}</button>
+                        <button type="button" class="ghost" on:click=move |_| open.set(false)>{tr("Cancel")}</button>
+                    </div>
+                </div>
             </div>
         </Show>
     }
@@ -1278,20 +1380,34 @@ fn view_security(d: Desk, k: KeyInfo, secrets: usize) -> impl IntoView {
         });
     };
     view! {
-        <section class="card security">
+        <section class="card rows security">
             <h2>{ico("key")}{tr("Security")}</h2>
-            {move || if key.with(|k| k.mode == "user") {
-                view! {
-                    <p class="big">{tr("Your key is held by you")}</p>
-                    <p class="help">{tr("Nobody else can read your secrets. On a new device you will give it again (or use your passkey).")}</p>
-                }.into_any()
-            } else {
-                view! {
-                    <p class="big">{tr("Your key is kept by the server")}</p>
-                    <p class="help">{tr("Your secrets are encrypted with your key, kept by the server. You can hold it yourself: then nobody else can read them, but you will give it on each new device.")}</p>
-                }.into_any()
-            }}
+            <div class="row">
+                {move || if key.with(|k| k.mode == "user") {
+                    view! {
+                        <div class="row-txt">
+                            <b>{tr("Your key is held by you")}</b>
+                            <small>{tr("Nobody else can read your secrets. On a new device you will give it again (or use your passkey).")}</small>
+                        </div>
+                    }.into_any()
+                } else {
+                    view! {
+                        <div class="row-txt">
+                            <b>{tr("Your key is kept by the server")}</b>
+                            <small>{tr("Your secrets are encrypted with your key, kept by the server. You can hold it yourself: then nobody else can read them, but you will give it on each new device.")}</small>
+                        </div>
+                    }.into_any()
+                }}
+                <Show when=move || key.with(|k| k.mode != "user") && !confirm.get() && shown.get().is_none()>
+                    <button type="button" class="ghost" on:click=move |_| confirm.set(true)>{tr("Hold my key myself")}</button>
+                </Show>
+                <Show when=move || key.with(|k| k.mode == "user") && shown.get().is_none()>
+                    <button type="button" class="ghost" disabled=move || busy.get() || key.with(|k| k.locked)
+                        on:click=move |_| act("toServer", JsValue::UNDEFINED)>{tr("Give my key back to the server")}</button>
+                </Show>
+            </div>
             <Show when=move || key.with(|k| k.locked)>
+                <div class="row form-row stack">
                 <p class="help">{tr("Your key is not here: give it to read your secrets.")}</p>
                 <div class="secret-row">
                     <input type="password" autocomplete="off" spellcheck="false" placeholder="AGE-SECRET-KEY-1…"
@@ -1301,9 +1417,10 @@ fn view_security(d: Desk, k: KeyInfo, secrets: usize) -> impl IntoView {
                     <button type="button" class="ghost" hidden=move || key.with(|k| !k.kept) disabled=move || busy.get()
                         on:click=move |_| act("unlockPasskey", JsValue::UNDEFINED)>{tr("Passkey")}</button>
                 </div>
+                </div>
             </Show>
             <Show when=move || shown.get().is_some()>
-                <div class="keybox">
+                <div class="row form-row"><div class="keybox">
                     <p><b>{tr("Your new key. Save it now: it is not shown again, and nobody can recover it.")}</b></p>
                     <pre class="mono">{move || shown.get().unwrap_or_default()}</pre>
                     <div class="row-actions">
@@ -1311,35 +1428,31 @@ fn view_security(d: Desk, k: KeyInfo, secrets: usize) -> impl IntoView {
                             href=move || format!("data:text/plain;charset=utf-8,{}%0A", shown.get().unwrap_or_default())>{tr("Download")}</a>
                         <button type="button" class="primary" on:click=move |_| { shown.set(None); d.reload() }>{tr("I saved it")}</button>
                     </div>
-                </div>
+                </div></div>
             </Show>
             <Show when=move || confirm.get()>
-                <div class="confirm">
+                <div class="row form-row"><div class="confirm">
                     <p>{tr("Move to a new key that only you will hold? Your secrets are encrypted again to it, and the server forgets the old one. Without this key, nobody can read them, you included.")}</p>
                     <div class="row-actions">
                         <button type="button" class="primary" disabled=move || busy.get() on:click=move |_| act("newKey", JsValue::UNDEFINED)>{tr("Make my key")}</button>
                         <button type="button" class="ghost" on:click=move |_| confirm.set(false)>{tr("Cancel")}</button>
                     </div>
+                </div></div>
+            </Show>
+            <Show when=move || key.with(|k| k.mode == "user")>
+                <div class="row">
+                    <label class="check" class:fixed=move || key.with(|k| !k.passkeys || k.locked)>
+                        <input type="checkbox" prop:checked=move || key.with(|k| k.kept)
+                            disabled=move || busy.get() || key.with(|k| !k.passkeys || k.locked)
+                            on:change=move |e| act("keep", JsValue::from_bool(event_target_checked(&e)))/>
+                        {tr("Remember it on this device (passkey)")}
+                    </label>
                 </div>
             </Show>
-            <div class="row-actions">
-                <Show when=move || key.with(|k| k.mode != "user") && !confirm.get() && shown.get().is_none()>
-                    <button type="button" class="ghost" on:click=move |_| confirm.set(true)>{tr("Hold my key myself")}</button>
-                </Show>
-                <Show when=move || key.with(|k| k.mode == "user") && shown.get().is_none()>
-                    <button type="button" class="ghost" disabled=move || busy.get() || key.with(|k| k.locked)
-                        on:click=move |_| act("toServer", JsValue::UNDEFINED)>{tr("Give my key back to the server")}</button>
-                </Show>
+            <div class="row">
+                <div class="row-txt"><b>{tr("Secrets")}</b></div>
+                <span class="counter">{secrets}</span>
             </div>
-            <Show when=move || key.with(|k| k.mode == "user")>
-                <label class="check" class:fixed=move || key.with(|k| !k.passkeys || k.locked)>
-                    <input type="checkbox" prop:checked=move || key.with(|k| k.kept)
-                        disabled=move || busy.get() || key.with(|k| !k.passkeys || k.locked)
-                        on:change=move |e| act("keep", JsValue::from_bool(event_target_checked(&e)))/>
-                    {tr("Remember it on this device (passkey)")}
-                </label>
-            </Show>
-            <p class="kv"><span>{tr("Secrets")}</span><b>{secrets}</b></p>
         </section>
     }
 }

@@ -95,6 +95,23 @@ const ftpAfter = await page.$$eval(".card.detail .field.secret label", (l) => l.
 check("the FTP password once FTP is chosen (when)", ftpAfter.length === 1 && /FTP/.test(ftpAfter[0]), ftpAfter);
 await page.screenshot({ path: path.join(out, "3-sites-ftp.png") });
 
+// Réglages' list: "Find a setting" filters the sections (English and French words); Enter opens the first.
+await page.evaluate(() => window.nixontab.openSettings("me"));
+await sleep(800);
+const search = await page.$(".settings-search input");
+await search.type("imap");
+await sleep(300);
+const found = await page.$$eval(".settings-tab", (l) => l.map((t) => t.textContent.trim()));
+await search.press("Enter");
+await sleep(600);
+const opened = await page.$eval(".subhead h2", (h) => h.textContent);
+await search.click({ clickCount: 3 });
+await search.type("disque");
+await sleep(300);
+const found2 = await page.$$eval(".settings-tab", (l) => l.map((t) => t.textContent.trim()));
+check("settings search: filters, Enter opens the first match", JSON.stringify(found) === '["Connections"]' && opened === "Connections"
+  && JSON.stringify(found2) === '["Machine"]', { found, opened, found2 });
+
 await browser.close();
 fs.writeFileSync(path.join(out, "results.json"), JSON.stringify(results, null, 1));
 const failed = Object.entries(results).filter(([, r]) => !r.ok).map(([k]) => k);

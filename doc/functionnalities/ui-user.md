@@ -9,13 +9,13 @@
 - L36: Technical documentation
   - L38: Mounting
   - L77: Pages
-  - L132: Look
-- L139: Dependencies
-- L145: Known problems
-- L159: TODO
-- L174: Tests
-  - L176: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
-  - L198: Not covered
+  - L140: Look
+- L152: Dependencies
+- L158: Known problems
+- L172: TODO
+- L187: Tests
+  - L189: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
+  - L211: Not covered
 
 <!-- /index -->
 
@@ -84,10 +84,18 @@ module)`; `DeskView.showHome()` goes back to Accueil.
   section (account → Moi, Baloo's key → Assistant, a mailbox → Connexions
   with Courrier open, GitHub → Connexions), the spaces (open, or enable:
   Connexions at that module).
-- **Réglages**: tabs on the left (on top in a window under 900 px), each
-  with a hint; the sidebar's account button opens Moi.
+- **Réglages**: laid out like a desktop settings app (`view_settings`): a
+  source list on the left with **"Find a setting"** (filters the sections by
+  name, hint and keywords in English and French; Enter opens the first
+  match) and groups (Personnel: Moi; Système: Machine, Assistant;
+  Intégrations: Connexions); on the right the account (avatar, name, who
+  holds the key), the section's title and hint (Primer's Subhead), then its
+  boxes. Settings are **rows**: what it is on the left, the control on the
+  right (`.card.rows`, `.row`). Under 900 px the list goes on top. The
+  sidebar's account button opens Moi.
   - **Moi**: *Compte* (create an account / sign in, or signed in + sign
-    out); *Langue* (Français / English, reloads); *Sécurité*: who holds the
+    out, and *Mot de passe*: "Changer mon mot de passe" opens the form in
+    place); *Langue* (Français / English, reloads); *Sécurité*: who holds the
     key, in plain words; "Garder ma clé moi-même" asks a confirmation, then
     shows the new key once (download, "Je l'ai gardée"); held by the user:
     "Confier ma clé au serveur", "Se souvenir sur cet appareil (passkey)";
@@ -131,10 +139,15 @@ module)`; `DeskView.showHome()` goes back to Accueil.
 
 ### Look
 
-Light or dark with the system, system-ui font, cards with soft shadows, the
-NixOS blues as accent; big radio-like cards for choices. The Bureau follows
-its window's width (container queries): under 1100 px the sidebar keeps its
-icons; under 900 px Réglages' tabs go on top; under 640 px the choices stack.
+GitHub's look (Primer's tokens, light or dark with the system): white canvas,
+1 px borders, 6 px radii, no shadows; Boxes with a grey header; green
+primary buttons, grey bordered secondary ones; Labels (bordered pills) for
+states, a Counter for numbers, ToggleSwitch, a segmented control; choices as
+radio rows (a radio dot, the selected one blue); the selected list item
+marked by a blue bar on its left. The system font stack, 14 px. The Bureau
+follows its window's width (container queries): under 1100 px the sidebar
+keeps its icons; under 900 px Réglages' list goes on top; under 760 px the
+home cards stack; under 640 px the choices and the rows stack.
 
 ## Dependencies
 
