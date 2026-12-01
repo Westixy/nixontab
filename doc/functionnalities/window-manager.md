@@ -36,7 +36,7 @@ The layout is remembered.
 ### The manager
 
 `WindowManager` (wm.ts) only owns the frames; each window is a `WindowSpec`:
-`id`, `title`, `closable` (false for the Bureau), `dock` (Baloo: beside the
+`id`, `title`, `home` (the Bureau: "Mowgli" in the bar reopens it, and the empty desktop offers it), `closable` (no window sets it false any more: the Bureau can be closed since 2026-12-01), `dock` (Baloo: beside the
 tiling, not in it), and `mount(body)`, called once, the first time the window
 opens. Closing hides the frame and keeps the content mounted (the code editor
 cannot be initialised twice); reopening shows it again.
@@ -93,7 +93,7 @@ next every minute with a slow zoom (still with reduced motion).
 
 | Window | Content | Notes |
 |---|---|---|
-| Bureau | `startDesk` (shell/src/desk.rs) | not closable; its own Baloo panel is off (`inWindowManager`); "Mode code" opens the Code window |
+| Bureau | `startDesk` (shell/src/desk.rs) | closable (hidden, not unmounted: it reopens as it was) from its title bar; reopened by "Mowgli" in the bar, Ctrl K, or the empty desktop's button; its own Baloo panel is off (`inWindowManager`); "Mode code" opens the Code window |
 | Baloo | `AgentView` | docked; kept reachable (`window.nixontab.balooView`): wasm-bindgen frees a view JS drops |
 | Terminal | `mountTerminal` (term.ts): xterm.js on a login shell (`vm.openPty`) | glass; WebGL rendering (DOM fallback); output batched per animation frame, raw bytes to xterm, back-pressure (reading pauses past 512 KiB unparsed, resumes under 64 KiB); keystrokes batched per microtask; fitted to the window (`stty size`); a shell that ends restarts on Enter |
 | Monitor | `mountMonitor` (monitor.ts): resource-monitor.md | glass; pauses when closed or hidden |
