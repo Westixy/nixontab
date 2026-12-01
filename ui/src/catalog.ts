@@ -60,24 +60,37 @@ export function toCatalogModule(m: Manifest): CatalogModule {
   return out
 }
 
+/** One manifest, checked as the loader needs it (the schema is the full check: tests/catalog.mjs, the server). */
+function checked(id: unknown, m: Record<string, unknown> | null): Manifest {
+  if (typeof id !== 'string' || !ID.test(id)) throw new Error(`modules/index.json: bad id ${JSON.stringify(id)}`)
+  if (!m || m.manifest !== MANIFEST_FORMAT) throw new Error(`modules/${id}/module.json: not a format ${MANIFEST_FORMAT} manifest`)
+  if (m.id !== id) throw new Error(`modules/${id}/module.json: id ${JSON.stringify(m.id)}`)
+  if (!Array.isArray(m.params)) throw new Error(`modules/${id}/module.json: no params`)
+  const { $schema: _schema, ...manifest } = m
+  return manifest as unknown as Manifest
+}
+
 /** The catalogue from its manifests; throws on a missing or malformed one (as a broken catalog.json did). */
 export async function loadCatalogFrom(fetchJson: FetchJson): Promise<Catalog> {
   const index = await fetchJson('index.json') as { version?: unknown; modules?: unknown }
   if (typeof index?.version !== 'number' || !Array.isArray(index.modules)) throw new Error('modules/index.json: malformed')
-  const manifests = await Promise.all(index.modules.map(async (id: unknown): Promise<Manifest> => {
-    if (typeof id !== 'string' || !ID.test(id)) throw new Error(`modules/index.json: bad id ${JSON.stringify(id)}`)
-    const m = await fetchJson(`${id}/module.json`) as Record<string, unknown> | null
-    if (!m || m.manifest !== MANIFEST_FORMAT) throw new Error(`modules/${id}/module.json: not a format ${MANIFEST_FORMAT} manifest`)
-    if (m.id !== id) throw new Error(`modules/${id}/module.json: id ${JSON.stringify(m.id)}`)
-    if (!Array.isArray(m.params)) throw new Error(`modules/${id}/module.json: no params`)
-    const { $schema: _schema, ...manifest } = m
-    return manifest as unknown as Manifest
-  }))
+  const manifests = await Promise.all(index.modules.map(async (id: unknown) =>
+    checked(id, typeof id === 'string' && ID.test(id) ? await fetchJson(`${id}/module.json`) as Record<string, unknown> | null : null)))
   return { version: index.version, modules: manifests.map(toCatalogModule), manifests }
 }
 
-/** The catalogue served with the page (ui/public/modules/). */
-export function loadCatalog(base = 'modules/'): Promise<Catalog> {
+/** The catalogue as nixontabd serves it (`GET /api/catalog`: `{ version, manifests }`, one request). */
+export function catalogFromApi(body: unknown): Catalog {
+  const b = body as { version?: unknown; manifests?: unknown }
+  if (typeof b?.version !== 'number' || !Array.isArray(b.manifests)) throw new Error('api/catalog: malformed')
+  const manifests = b.manifests.map((m: Record<string, unknown>) => checked(m?.id, m))
+  return { version: b.version, modules: manifests.map(toCatalogModule), manifests }
+}
+
+/** The catalogue: from nixontabd (the source of truth), else the files served with the page (a static server). */
+export async function loadCatalog(base = 'modules/'): Promise<Catalog> {
+  const api = await fetch('api/catalog').catch(() => null)
+  if (api?.ok) return catalogFromApi(await api.json())
   return loadCatalogFrom(async (path) => {
     const r = await fetch(base + path)
     if (!r.ok) throw new Error(`${base}${path}: HTTP ${r.status}`)

@@ -1,7 +1,7 @@
 # Module system
 
 **Status:** partial (catalogue and configuration; no image built from them yet)
-**Code:** `ui/public/modules/` (`index.json`, `<publisher>/<name>/module.json`, `module.schema.json`), `ui/src/catalog.ts` (loader), `server/src/secrets.rs` (`modules`, `set_modules`), `server/src/api.rs` (`/api/modules`), `shell/src/desk.rs` (Modules page)
+**Code:** `ui/public/modules/` (`index.json`, `<publisher>/<name>/module.json`, `module.schema.json`), `ui/src/catalog.ts` (loader), `server/src/catalog.rs` (catalogue, checks, migration), `server/src/secrets.rs` (`modules`, `set_modules`), `server/src/api.rs` (`/api/catalog`, `/api/modules`, `/api/modules/v2`), `shell/src/desk.rs` (Modules page)
 
 ## Index
 <!-- index -->
@@ -9,13 +9,13 @@
 - L32: Technical documentation
   - L34: Catalogue (`ui/public/modules/`)
   - L61: Configuration (per user, `GET|PUT /api/modules`)
-  - L71: Status of a module (Bureau)
-- L76: Dependencies
-- L86: Known problems
-- L94: TODO
-- L106: Tests
-  - L108: Covered
-  - L117: Not covered
+  - L77: Status of a module (Bureau)
+- L82: Dependencies
+- L92: Known problems
+- L100: TODO
+- L112: Tests
+  - L114: Covered
+  - L123: Not covered
 
 <!-- /index -->
 
@@ -65,8 +65,14 @@ types, the server as source of truth) and the marketplace:
   "mail": { "enabled": true, "instances": [ { "id": "perso", "address": "…" } ] } }
 ```
 
-Stored as `users/<id>/modules.json` (0600, ≤ 256 KiB, an object). Secrets are
-never part of it: the page writes them to the vault under the declared names.
+The Bureau's view (version 1, keyed by legacy ids). Stored as **version 2**
+in `users/<id>/modules.json` (0600, ≤ 256 KiB): `{ "version": 2, "modules": {
+"mowgli/himalaya": { … } } }`, migrated from version 1 when first read (the
+original kept as `modules.v1.json`; ids no manifest knows under `unknown`).
+`/api/modules/v2` reads and writes version 2. Every save is checked against
+the manifests (server/src/catalog.rs): known modules and params, typed values,
+no secret. Secrets are never part of it: the page writes them to the vault
+under the declared names.
 
 ### Status of a module (Bureau)
 

@@ -10,6 +10,7 @@
 //! Later: accounts, per-user configs and builds, binary cache.
 
 mod api;
+mod catalog;
 mod github;
 mod llm;
 mod policy;
@@ -78,6 +79,8 @@ pub struct AppState {
     pub grants: Arc<llm::Grants>,
     pub github: Arc<github::Flows>,
     pub proxies: Arc<proxy::Proxies>,
+    /// The modules' manifests (`<site>/modules/`); None: not found (the modules API refuses to save).
+    pub catalog: Option<Arc<catalog::Catalog>>,
     pub github_client_id: Option<String>,
     pub admins: Arc<Vec<String>>,
     pub http: reqwest::Client,
@@ -101,6 +104,16 @@ async fn main() {
         grants: Arc::default(),
         github: Arc::default(),
         proxies: Arc::default(),
+        catalog: match catalog::Catalog::load(&site.join("modules")) {
+            Ok(c) => {
+                tracing::info!("modules: {} manifests", c.manifests.len());
+                Some(Arc::new(c))
+            }
+            Err(e) => {
+                tracing::warn!("modules: no catalogue ({e}); module configurations cannot be saved");
+                None
+            }
+        },
         github_client_id: args.github_client_id.clone(),
         admins: Arc::new(args.admins.clone()),
         http: reqwest::Client::builder().build().expect("http client"),

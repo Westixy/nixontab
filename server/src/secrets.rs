@@ -377,6 +377,14 @@ impl Store {
         self.set_document(user, "modules.json", config)
     }
 
+    /// Keep a configuration as it was before a migration (`modules.v1.json`), once.
+    pub fn keep_modules_v1(&self, user: &User, config: &serde_json::Value) -> Result<()> {
+        if self.user_dir(&user.id).join("modules.v1.json").exists() {
+            return Ok(());
+        }
+        self.set_document(user, "modules.v1.json", config)
+    }
+
     /// The user's profile for the agents: their personality and their
     /// user-scope directives (doc/functionnalities/module-protocol.md).
     pub fn profile(&self, user: &User) -> Result<serde_json::Value> {

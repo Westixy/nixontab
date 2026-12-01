@@ -17,7 +17,9 @@
 //! - `POST   /api/account/register`   name this user: `{ username, password }`
 //! - `POST   /api/account/login`      sign in from this browser: a new token
 //! - `POST   /api/account/logout`     forget this browser's token
-//! - `GET|PUT /api/modules`           the user's module configuration (no secrets)
+//! - `GET    /api/catalog`            the modules' manifests (catalog.rs)
+//! - `GET|PUT /api/modules`           the user's module configuration, version 1 (the Bureau's; no secrets)
+//! - `GET|PUT /api/modules/v2`        the same, version 2 (namespaced ids; catalog.rs)
 //! - `GET|PUT /api/profile`           personality and user-scope directives
 //! - `GET    /api/admin/users`        (admins) every user, no secrets
 //! - `POST   /api/admin/impersonate`  (admins) `{ id }`: a 1 h token to act as them (logged)
@@ -52,7 +54,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/account/register", post(register))
         .route("/api/account/login", post(login))
         .route("/api/account/logout", post(logout))
+        .route("/api/catalog", get(get_catalog))
         .route("/api/modules", get(get_modules).put(put_modules))
+        .route("/api/modules/v2", get(get_modules_v2).put(put_modules_v2))
         .route("/api/profile", get(get_profile).put(put_profile))
         .route("/api/admin/users", get(admin_users))
         .route("/api/admin/impersonate", post(admin_impersonate))
@@ -163,11 +167,47 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
+async fn get_catalog(State(state): State<AppState>) -> Response {
+    match &state.catalog {
+        Some(c) => ([(header::CACHE_CONTROL, "no-cache")], Json(c.json())).into_response(),
+        None => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "no module catalogue on this server" }))).into_response(),
+    }
+}
+
+/// The stored configuration as version 2, migrated (once, the original kept) if it is still version 1.
+fn modules_v2(state: &AppState, user: &User) -> Result<(std::sync::Arc<crate::catalog::Catalog>, serde_json::Value), Response> {
+    let cat = state.catalog.clone()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "no module catalogue on this server" }))).into_response())?;
+    let stored = state.store.modules(user).map_err(IntoResponse::into_response)?;
+    if crate::catalog::Catalog::is_v2(&stored) {
+        return Ok((cat, stored));
+    }
+    let v2 = cat.to_v2(&stored);
+    if stored.as_object().is_some_and(|o| !o.is_empty()) {
+        state.store.keep_modules_v1(user, &stored).map_err(IntoResponse::into_response)?;
+        state.store.set_modules(user, &v2).map_err(IntoResponse::into_response)?;
+        tracing::info!(user = %user.id, "modules: configuration migrated to version 2");
+    }
+    Ok((cat, v2))
+}
+
+fn invalid(e: String) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response()
+}
+
 async fn get_modules(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
-    match state.store.modules(&user) {
-        Ok(v) => Json(v).into_response(),
-        Err(e) => e.into_response(),
+    match modules_v2(&state, &user) {
+        Ok((cat, v2)) => Json(cat.to_v1(&v2)).into_response(),
+        Err(r) => r,
+    }
+}
+
+async fn get_modules_v2(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match modules_v2(&state, &user) {
+        Ok((_, v2)) => Json(v2).into_response(),
+        Err(r) => r,
     }
 }
 
@@ -189,6 +229,25 @@ async fn put_profile(State(state): State<AppState>, headers: HeaderMap, Json(v):
 
 async fn put_modules(State(state): State<AppState>, headers: HeaderMap, Json(v): Json<serde_json::Value>) -> Response {
     let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let (cat, stored) = match modules_v2(&state, &user) { Ok(x) => x, Err(r) => return r };
+    if let Err(e) = cat.check_v1(&v) {
+        return invalid(e);
+    }
+    match state.store.set_modules(&user, &cat.merge_v1(&stored, &v)) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn put_modules_v2(State(state): State<AppState>, headers: HeaderMap, Json(v): Json<serde_json::Value>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let (cat, _) = match modules_v2(&state, &user) { Ok(x) => x, Err(r) => return r };
+    if !crate::catalog::Catalog::is_v2(&v) {
+        return invalid("a version 2 configuration: { \"version\": 2, \"modules\": { … } }".into());
+    }
+    if let Err(e) = cat.check_v2(&v) {
+        return invalid(e);
+    }
     match state.store.set_modules(&user, &v) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => e.into_response(),

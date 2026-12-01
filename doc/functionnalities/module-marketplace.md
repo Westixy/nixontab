@@ -1,7 +1,7 @@
 # Module overhaul and marketplace
 
-**Status:** in progress (M0 done; M1 started 2026-12-01: format 2, the vocabulary, namespaced ids, typed params, the adapter; owner decisions taken)
-**Code:** `ui/public/modules/` (`index.json`, `<publisher>/<name>/module.json`, `module.schema.json` (format 2), `index.schema.json`), `ui/src/catalog.ts` (the loader and its format 1 adapter), `tests/catalog.mjs`, `tests/fixtures/catalog-v1.json` (the former `catalog.json`, frozen); to come: `/api/catalog` on nixontabd, `providers.lock`, the Catalogue screen in `shell/src/desk.rs`
+**Status:** in progress (M0 done; M1 and M2 done 2026-12-01 except the split of the built-ins into providers/projects; owner decisions taken)
+**Code:** `ui/public/modules/` (`index.json`, `<publisher>/<name>/module.json`, `module.schema.json` (format 2), `index.schema.json`), `ui/src/catalog.ts` (the loader and its format 1 adapter), `server/src/catalog.rs` (`/api/catalog`, checks, v1 → v2 migration), `server/src/api.rs` (`/api/modules`, `/api/modules/v2`), `tests/catalog.mjs`, `tests/modules-api.mjs`, `tests/fixtures/catalog-v1.json` (the former `catalog.json`, frozen); to come: `providers.lock`, the Catalogue screen in `shell/src/desk.rs`
 
 ## Index
 <!-- index -->
@@ -9,15 +9,15 @@
 - L40: Technical documentation
   - L42: Where it starts
   - L57: Part A: the module overhaul
-  - L205: Part B: the marketplace
-  - L347: Phasing
-  - L359: Owner decisions (decided 2026-12-01)
-- L399: Dependencies
-- L410: Known problems
-- L420: TODO
-- L430: Tests
-  - L432: Covered
-  - L446: Not covered
+  - L222: Part B: the marketplace
+  - L364: Phasing
+  - L376: Owner decisions (decided 2026-12-01)
+- L416: Dependencies
+- L427: Known problems
+- L436: TODO
+- L445: Tests
+  - L447: Covered
+  - L461: Not covered
 
 <!-- /index -->
 
@@ -172,6 +172,15 @@ enforced yet) is enforced by the server.
 - The VM's `~/.session-config/` stays a generated, read-only view (prep C6).
 - Code: a new `server/src/catalog.rs` and routes in `server/src/api.rs`
   (main.rs untouched if the router stays in api.rs).
+- **Done 2026-12-01**: nixontabd loads `<site>/modules/` at start (no
+  catalogue: saves are refused, 503) and serves `GET /api/catalog` (`{ version,
+  manifests }`); the page reads it in one request, the static files when
+  there is no nixontabd. Saves are checked: known modules and params only,
+  values typed (`slug`, `email`, `email-list`, `url`, `hostport`, `model`,
+  `select` options, the manifest's `pattern`; empty allowed, `required` stays
+  the Bureau's "to complete"), at most 50 instances with unique ids, **a
+  secret param's name in a configuration is refused** (the vault keeps it).
+  Built-ins ship with the site, not yet with the server itself.
 
 #### A6. Migration
 
@@ -188,6 +197,14 @@ enforced yet) is enforced by the server.
   (they live in the VM's disk). Mapping: prep Q9 (the table in
   module-architecture.md's "From what exists").
 - Done in the same window as the Mowgli rename (D8), so users migrate once.
+- **Done 2026-12-01 (the configuration's keys)**: a version 1 `modules.json`
+  is migrated when first read: `{ "version": 2, "modules": { "<namespaced id>":
+  … } }` (by the manifests' `legacyId`), ids no manifest knows kept under
+  `unknown`, the original kept once as `modules.v1.json`. `GET|PUT
+  /api/modules` keep the version 1 shape for the Bureau (converted both ways,
+  `unknown` preserved); `GET|PUT /api/modules/v2` is the new one. **Left**:
+  the split of the built-ins (the catalogue's part above) and its own
+  configuration migration; the Mowgli rename.
 
 #### A7. From manifest to machine
 
@@ -350,7 +367,7 @@ account"), or by the user if the admin allowed it for them.
 |---|---|---|
 | **M0** (done) | A1: one manifest per built-in module, schema, loader, test; same behaviour | none |
 | **M1** (in progress) | A2–A4: format 2, the vocabulary, typed params, the adapter (**done**: the four built-ins as `mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website`, each with `kind`, `type`, `keywords`, `runs`, `network`, secrets' `consumers`, `when`); **left**: split the built-ins into providers/projects (assistant → `ai` anthropic + agent; website → project + `host` + `gitforge`), the server's checks of typed values (A4) | D1 |
-| **M2** | A5–A6: `/api/catalog`, server validation, configuration v2 and its migration | M1, D8 (rename window) |
+| **M2** (done, but the split) | A5–A6: `/api/catalog`, server validation, configuration v2 and its migration | M1, D8 (rename window) |
 | **M3** (marketplace MVP) | Catalogue screen (browse, search, details), built-in + one curated registry, **runtime-only** modules, `providers.lock`, install/remove | M2, D2, D3 |
 | **M4** | image modules from the registry (per-user image builds), BOM/audit shown, the page's allowlist from the lock (A7) | per-user images (module-protocol.md), D6, D7 |
 | **M5** | any flake ref/URL (unknown tier), publisher signatures, update diffs and re-consent | M4, D4, D2 |
@@ -409,23 +426,21 @@ monthly cap, a GitHub App.
 
 ## Known problems
 
-- The catalogue is still static in the site: a broken manifest breaks the
-  Bureau's module pages, as a broken `catalog.json` did (the loader throws).
-- Five requests instead of one for the catalogue (the index and four
-  manifests), once per page load; negligible, gone with `/api/catalog` (M2).
+- A broken manifest breaks the Bureau's module pages, as a broken
+  `catalog.json` did (the loader throws); nixontabd refuses to start its
+  catalogue then (saves refused, logged).
 - Declared network hosts cannot be enforced (one global egress policy), and the
   guest's secret rule has known limits (an allowed program that prints its
   secret); a listing must say so rather than promise it.
 
 ## TODO
 
-- M1 to M5 above, each after its owner decisions.
-- M1, left: split the built-ins into providers and projects (with the
-  configuration migration, M2, since saved configurations are keyed by the
-  legacy ids); the server's checks of typed values (A4).
-- The adapter (`toCatalogModule`) goes when the Bureau reads format 2.
-- The configuration migration, tested against saved configurations (keys
-  `legacyId` → namespaced ids, D9).
+- Split the built-ins into providers and projects, with its configuration
+  migration (needs the Bureau's Connexions by type, ux-overhaul.md phase 3).
+- The Bureau reads format 2 and `/api/modules/v2`; then the adapters
+  (`toCatalogModule`, the server's v1 view) go.
+- The built-in manifests shipped with nixontabd (not only the site).
+- M3 to M5.
 
 ## Tests
 
