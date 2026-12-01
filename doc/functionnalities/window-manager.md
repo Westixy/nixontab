@@ -14,9 +14,9 @@
 - L102: Dependencies
 - L108: Known problems
 - L115: TODO
-- L122: Tests
-  - L124: Covered
-  - L141: Not covered
+- L123: Tests
+  - L125: Covered
+  - L142: Not covered
 
 <!-- /index -->
 
@@ -115,9 +115,10 @@ next every minute with a slow zoom (still with reduced motion).
 ## TODO
 
 - Workspaces per project, with their windows and their Baloo conversation.
-- More windows: Courrier, a project, Réglages, a terminal, a guest service's page.
+- More windows: Courrier, a project, Réglages, a terminal, a guest service's page
+  (the port proxy, [vm-runtime.md](vm-runtime.md#todo)).
 - Keyboard: focus next/previous window, tile/float, close.
-- The layout with the user's profile.
+- The layout with the user's profile: see [ux-overhaul.md](ux-overhaul.md#todo).
 
 ## Tests
 

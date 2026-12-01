@@ -10,9 +10,9 @@
 - L41: Dependencies
 - L45: Known problems
 - L50: TODO
-- L54: Tests
-  - L56: Covered (ad-hoc Chromium)
-  - L62: Not covered
+- L55: Tests
+  - L57: Covered (ad-hoc Chromium)
+  - L63: Not covered
 
 <!-- /index -->
 
@@ -49,7 +49,8 @@ through it; the private key never enters the VM.
 
 ## TODO
 
-- Ask before signing for unknown hosts; several keys; RSA for old servers.
+- Ask before signing for unknown hosts (a confirmation per signature); several
+  keys; RSA for old servers (Gaston's pushes, gaston-parity.md).
 
 ## Tests
 

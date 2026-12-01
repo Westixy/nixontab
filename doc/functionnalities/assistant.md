@@ -52,8 +52,8 @@ activity bar.
 ## TODO
 
 - Take the key from the vault (or call `llm.internal` from a guest agent).
-- Baloo's persona and rules; IronClaw as an engine (in the guest);
-  MCP servers from the modules.
+- Baloo's persona and rules; IronClaw as an engine (in the guest,
+  agent-ironclaw.md); MCP servers declared by the modules (mcp-server.md).
 
 ## Tests
 

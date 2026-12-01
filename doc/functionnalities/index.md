@@ -48,6 +48,8 @@ interface takes them by the hand. Every choice below defaults to that user.
 | Secrets as files and environment variables | the `secret-provider` (module-architecture.md) |
 | Reload from the interface without restarting the OS | vm-runtime.md (restart services / apply a new configuration in place) |
 | Snapshots of what matters only: configs, secrets, the current work; not the Nix store nor files outside the workspace | [light-snapshots.md](light-snapshots.md) (design) |
+| A tool to run flakeBOM + flakeAudit at run time (not only at image build) | [module-architecture.md](module-architecture.md#todo) (open question: flakeBOM / flakeAudit) |
+| See a guest's web app in the page (a browser / iframe on the VM's localhost) | [vm-runtime.md](vm-runtime.md#todo) (the port proxy) |
 
 And the full UI/UX overhaul (settings consolidated, menus and protocol
 rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
@@ -91,4 +93,8 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 | `tests/agent-node.mjs`, `agent-live.mjs` | Node | the agent wasm against the APIs (bogus keys; a real key) |
 | ad-hoc Chromium scripts (not yet in tests/) | Chromium | boot menu, disk modes, suspend/resume, vault modes + passkey, guest secrets, SSH agent |
 
-Moving the ad-hoc Chromium scenarios into `tests/` is a TODO on several pages.
+**TODO (tests):** move the ad-hoc Chromium scenarios into `tests/` (a script
+per scenario, or steps of `ui-smoke.mjs`): boot menu (menu, disk, key),
+suspend/resume, vault modes + passkey, guest secrets, SSH agent, the
+resource monitor. The pages link here; what each scenario checks stays in its
+page's **Tests** section.

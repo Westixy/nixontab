@@ -48,8 +48,8 @@ See doc/functionnalities/github.md (`/api/github/device`, `/api/github/poll`,
 
 ## TODO
 
-- Register the OAuth App (deferred); a forge API layer (repos, Pages, PRs);
-  Gitea/Forgejo siblings.
+- Register the OAuth App (deferred): see [github.md](../functionnalities/github.md#todo).
+- A forge API layer (repos, Pages, PRs); Gitea/Forgejo siblings.
 
 ## Tests
 

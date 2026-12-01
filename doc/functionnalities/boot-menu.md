@@ -100,7 +100,7 @@ focus. The boot clock starts after the menu.
 
 ## TODO
 
-- Move the ad-hoc Chromium scenarios (menu, disk, key) into `tests/`.
+- Ad-hoc Chromium scenarios (menu, disk, key) into `tests/`: see [index.md](index.md#tests-at-a-glance).
 
 ## Tests
 

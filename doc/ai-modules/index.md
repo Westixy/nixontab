@@ -63,4 +63,4 @@ numbers**, **TL;DR**, **parameters**, technical documentation,
 Today's catalogue (`ui/public/modules/catalog.json`) still has the first,
 untyped shape (assistant, mail, compta, sites, with their secrets inline);
 moving it to typed modules with module parameters is a TODO of
-doc/functionnalities/modules.md.
+[modules.md](../functionnalities/modules.md#todo).

@@ -13,9 +13,9 @@
 - L58: Dependencies
 - L63: Known problems
 - L68: TODO
-- L73: Tests
-  - L75: Covered
-  - L81: Not covered
+- L74: Tests
+  - L76: Covered
+  - L82: Not covered
 
 <!-- /index -->
 
@@ -67,7 +67,8 @@ page through a port proxy (`vm.fetch`); as a Bureau agent (module).
 
 ## TODO
 
-- Its WebUI as a page view (port proxy); a module (persona, MCP tools).
+- Its WebUI as a page view: the port proxy, see [vm-runtime.md](../functionnalities/vm-runtime.md#todo).
+- A module (persona, MCP tools).
 - Its INFO logs ignore `RUST_LOG` (cosmetic).
 
 ## Tests

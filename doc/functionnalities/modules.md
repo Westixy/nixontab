@@ -13,9 +13,9 @@
 - L66: Dependencies
 - L76: Known problems
 - L84: TODO
-- L95: Tests
-  - L97: Covered
-  - L104: Not covered
+- L96: Tests
+  - L98: Covered
+  - L105: Not covered
 
 <!-- /index -->
 
@@ -88,9 +88,10 @@ secret missing), **ready**.
   catalogue (e.g. `sites` → `website` + `deploy-target` + `git-provider`).
 - NixOS modules per catalogue module (mail → himalaya + its secrets, compta
   → doli, sites → git/lftp/rsync, assistant → Baloo / IronClaw).
-- The server builds and caches an image per configuration hash; the page
-  boots it (the data disk follows: persistence.md handles image changes).
-- IronClaw as an assistant engine; MCP servers declared by modules.
+- An image per configuration hash, built and cached by the server: see
+  [module-protocol.md](module-protocol.md#todo).
+- IronClaw as an assistant engine; MCP servers declared by modules: see
+  [assistant.md](assistant.md#todo).
 
 ## Tests
 

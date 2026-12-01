@@ -82,7 +82,7 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
 - Declarations from the modules (mail → himalaya, compta → doli); then the
   page's allowlist from the enabled modules (and the image's declarations)
   instead of a constant.
-- Show the access log in the Bureau.
+- Show the access log in the Bureau: the secrets page, see [vault.md](vault.md#todo).
 
 ## Tests
 

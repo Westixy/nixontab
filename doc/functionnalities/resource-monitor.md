@@ -12,9 +12,9 @@
 - L55: Dependencies
 - L59: Known problems
 - L67: TODO
-- L72: Tests
-  - L74: Covered
-  - L80: Not covered
+- L73: Tests
+  - L75: Covered
+  - L81: Not covered
 
 <!-- /index -->
 
@@ -67,7 +67,8 @@ from zero (a gap in the lines) rather than averaging over the pause.
 ## TODO
 
 - Finish the tests: CPU and disk under load, frame gaps while it runs, the
-  pause, narrow and phone widths, English.
+  pause, narrow and phone widths, English; then into `tests/` with the other
+  Chromium scenarios ([index.md](index.md#tests-at-a-glance)).
 
 ## Tests
 

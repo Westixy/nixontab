@@ -13,9 +13,9 @@
 - L123: Dependencies
 - L128: Known problems
 - L132: TODO
-- L157: Tests
-  - L159: Covered
-  - L163: Not covered
+- L160: Tests
+  - L162: Covered
+  - L166: Not covered
 
 <!-- /index -->
 
@@ -137,11 +137,14 @@ revisit if needed:
   open the right section; Machine's settings apply at the next start, or now
   with "Redémarrer pour appliquer"; the startup screen says "Machine : normale
   · gardée · Changer" and offers "Redémarrer à neuf". Left: the settings on
-  the server (Machine is still per browser, localStorage), one versioned
-  settings schema with migrations; Moi's passkeys and devices; the knob notes
+  the server (below); Moi's passkeys and devices (accounts.md); the knob notes
   in French; the boot menu itself still exists (behind "Changer") and keeps
   the key section; Connexions is still today's module forms (providers:
   phase 3).
+- **Settings on the server**: the user's profile on the server with one
+  versioned settings schema and migrations, localStorage as a cache (Machine
+  is still per browser, localStorage); the window layout goes with it
+  (window-manager.md). Linked from ui-user.md, window-manager.md.
 - **Step 1 (in progress, 2026-12-01)**: the information architecture as a
   clickable mock-up (a private Design artifact; its sources are kept out of git
   in `.ux-mockup/`): the map (where each setting goes), Startup (who + go),

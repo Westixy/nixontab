@@ -35,9 +35,9 @@ app passwords and keys in the Bureau (the vault).
 |---|---|---|
 | Mail: gmail (`imap.gmail.com:993`, read only), sotil (`mail.infomaniak.com` IMAP 993, SMTP 465, send only to the user's two addresses) | `mail-account` (himalaya), with the `sendTo` allowlist | **done**: tested against a local IMAP/SMTP; real accounts need their app passwords in the vault |
 | Reads mail headers first, body after the user's go | Baloo reads directly (looser rule, decided) | done (persona/rules) |
-| Drafts, sends reports to the user only | himalaya drafts; send after a yes, `sendTo` in the index | done (by prompt); a technical gate is TODO |
+| Drafts, sends reports to the user only | himalaya drafts; send after a yes, `sendTo` in the index | done (by prompt); a technical gate is TODO ([module-protocol.md](module-protocol.md#todo)) |
 | Telegram (telethon, MTProto: read, send in handed-over chats) | a `messaging` module (to design) | todo |
-| git as "Westixy's Gaston", pushes with the user's GitHub key, `gh` | `git-provider` + `ssh-identity` (+ a git identity param) | partial: credentials yes; identity, several keys (RSA) todo |
+| git as "Westixy's Gaston", pushes with the user's GitHub key, `gh` | `git-provider` + `ssh-identity` (+ a git identity param) | partial: credentials yes; identity todo; several keys (RSA): [ssh-agent.md](ssh-agent.md#todo) |
 | SSH aliases to the user's servers (hhh, ecov-demo/prod, quizz-vps) | an `ssh-host` module (to add) | todo |
 | Accounting (gaston-compta: Dolibarr, QR-bills, payments) | `accounting-dolibarr` (a fresh client inspired by doli) | todo |
 | Infomaniak token (kDrive backups) | a `storage` module (to design) | todo |

@@ -13,9 +13,9 @@
 - L118: Dependencies
 - L124: Known problems
 - L138: TODO
-- L147: Tests
-  - L149: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
-  - L167: Not covered
+- L150: Tests
+  - L152: Covered (ad-hoc Chromium, /tmp/claude-1000/nixontab-p2/settings.mjs, fresh.mjs)
+  - L170: Not covered
 
 <!-- /index -->
 
@@ -137,12 +137,15 @@ icons; under 900 px Réglages' tabs go on top; under 640 px the choices stack.
 
 ## TODO
 
-- Machine settings with the user's profile on the server (one versioned
-  settings schema, ux-overhaul.md proposal 1), localStorage as a cache.
-- Moi: passkeys and devices (sessions) list; change the password.
+- Machine settings with the user's profile on the server: see
+  [ux-overhaul.md](ux-overhaul.md#todo).
+- Moi: passkeys and devices (sessions) list; change the password: the
+  backend is in [accounts.md](accounts.md#todo), the UI goes in Moi.
 - Connexions: providers by type (phase 3, module-architecture.md), "Test
   the connection", secrets by their meaning.
-- The spaces themselves (mail list, sites with preview and publish, doli).
+- The spaces themselves: Courrier ([mail-account.md](../ai-modules/mail-account.md#todo)),
+  Sites ([website.md](../ai-modules/website.md#todo)), Compta
+  ([accounting-dolibarr.md](../ai-modules/accounting-dolibarr.md#todo)).
 
 ## Tests
 
