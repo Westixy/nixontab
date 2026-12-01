@@ -1,7 +1,7 @@
 # Module overhaul and marketplace
 
-**Status:** planned (step 1 done: one manifest per built-in module, same catalogue; the rest is a plan with owner decisions open)
-**Code:** `ui/public/modules/` (`index.json`, `<id>/module.json`, `module.schema.json`, `index.schema.json`), `ui/src/catalog.ts` (the loader), `tests/catalog.mjs`, `tests/fixtures/catalog-v1.json` (the former `catalog.json`, frozen); to come: `/api/catalog` on nixontabd, `providers.lock`, the Catalogue screen in `shell/src/desk.rs`
+**Status:** in progress (M0 done; M1 started 2026-12-01: format 2, the vocabulary, namespaced ids, typed params, the adapter; owner decisions taken)
+**Code:** `ui/public/modules/` (`index.json`, `<publisher>/<name>/module.json`, `module.schema.json` (format 2), `index.schema.json`), `ui/src/catalog.ts` (the loader and its format 1 adapter), `tests/catalog.mjs`, `tests/fixtures/catalog-v1.json` (the former `catalog.json`, frozen); to come: `/api/catalog` on nixontabd, `providers.lock`, the Catalogue screen in `shell/src/desk.rs`
 
 ## Index
 <!-- index -->
@@ -15,9 +15,9 @@
 - L398: Dependencies
 - L409: Known problems
 - L421: TODO
-- L432: Tests
-  - L434: Covered
-  - L443: Not covered
+- L431: Tests
+  - L433: Covered
+  - L447: Not covered
 
 <!-- /index -->
 
@@ -348,7 +348,7 @@ account"), or by the user if the admin allowed it for them.
 | Phase | Content | Needs |
 |---|---|---|
 | **M0** (done) | A1: one manifest per built-in module, schema, loader, test; same behaviour | none |
-| **M1** | A2–A4: format 2, the vocabulary, typed params, the adapter; the four built-ins rewritten as providers/projects | D1 |
+| **M1** (in progress) | A2–A4: format 2, the vocabulary, typed params, the adapter (**done**: the four built-ins as `mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website`, each with `kind`, `type`, `keywords`, `runs`, `network`, secrets' `consumers`, `when`); **left**: split the built-ins into providers/projects (assistant → `ai` anthropic + agent; website → project + `host` + `gitforge`), the server's checks of typed values (A4) | D1 |
 | **M2** | A5–A6: `/api/catalog`, server validation, configuration v2 and its migration | M1, D8 (rename window) |
 | **M3** (marketplace MVP) | Catalogue screen (browse, search, details), built-in + one curated registry, **runtime-only** modules, `providers.lock`, install/remove | M2, D2, D3 |
 | **M4** | image modules from the registry (per-user image builds), BOM/audit shown, the page's allowlist from the lock (A7) | per-user images (module-protocol.md), D6, D7 |
@@ -421,27 +421,31 @@ monthly cap, a GitHub App.
 ## TODO
 
 - M1 to M5 above, each after its owner decisions.
-- The field `status` (always `available`) is kept for step 1's exactness; drop
-  it in format 2 (the tier and lock say it).
-- Move the module comment in `shell/src/desk.rs` and the docs to the format 2
-  vocabulary when M1 lands (modules.md, ai-modules/index.md,
-  module-protocol.md's manifest example).
-- Test the format 1 → 2 adapter and the configuration migration against
-  `tests/fixtures/catalog-v1.json` and saved configurations.
+- M1, left: split the built-ins into providers and projects (with the
+  configuration migration, M2, since saved configurations are keyed by the
+  legacy ids); the server's checks of typed values (A4).
+- The adapter (`toCatalogModule`) goes when the Bureau reads format 2.
+- The configuration migration, tested against saved configurations (keys
+  `legacyId` → namespaced ids, D9).
 
 ## Tests
 
 ### Covered
 
-- `node --experimental-strip-types tests/catalog.mjs`: every manifest valid
-  against `module.schema.json` (and the index against `index.schema.json`);
-  ids match directories, every directory listed; field keys unique; `idField`
-  is a field; `{instance}` only with instances; select defaults are options;
-  the loader's output equals `tests/fixtures/catalog-v1.json` and keeps the
-  index's order; broken manifests are refused.
+- `node --experimental-strip-types tests/catalog.mjs`: the validator refuses
+  bad manifests (format, id without publisher, unknown kind/type/runs, a
+  provider without type, a select without options, an unknown value type, a
+  secret without consumers, a bad host); every manifest valid against
+  `module.schema.json` (format 2) and the index against `index.schema.json`;
+  ids match `<publisher>/<name>` directories, every directory listed; unique
+  params and legacy ids; values before secrets; `instances.idParam` is a value
+  param; `{…}` in a secret is the idParam, in `network` a value param; `when`
+  names a select and one of its options; select defaults are options; the
+  adapted catalogue equals `tests/fixtures/catalog-v1.json`; the manifests are
+  kept in order; broken manifests are refused.
 
 ### Not covered
 
 - The Bureau and `~/.session-config/` in a browser with the new loader (same
   data as before, by the test above; not run in Chromium).
-- Everything after M0.
+- The rest of M1, and M2 to M5.

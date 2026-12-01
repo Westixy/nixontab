@@ -1,17 +1,38 @@
 {
-  "$schema": "../module.schema.json",
-  "manifest": 1,
-  "id": "mail",
+  "$schema": "../../module.schema.json",
+  "manifest": 2,
+  "id": "mowgli/himalaya",
+  "legacyId": "mail",
+  "version": "1.0.0",
+  "kind": "provider",
+  "type": "mail",
   "name": {
     "en": "Mail",
     "fr": "Courrier"
   },
-  "icon": "mail",
   "summary": {
     "en": "Your mailboxes: the assistant reads, sorts and drafts your replies (with himalaya).",
     "fr": "Tes boîtes mail : l'assistant les lit, trie et prépare tes réponses (avec himalaya)."
   },
-  "status": "available",
+  "icon": "mail",
+  "keywords": {
+    "en": [
+      "mail",
+      "email",
+      "inbox",
+      "gmail",
+      "infomaniak",
+      "reply"
+    ],
+    "fr": [
+      "courrier",
+      "e-mail",
+      "mail",
+      "boîte",
+      "messagerie",
+      "répondre"
+    ]
+  },
   "space": "courrier",
   "instances": {
     "label": {
@@ -22,79 +43,86 @@
       "en": "Add a mailbox",
       "fr": "Ajouter une boîte"
     },
-    "idField": "id"
+    "idParam": "id"
   },
-  "fields": [
+  "params": [
     {
-      "key": "id",
+      "name": "id",
+      "kind": "value",
+      "type": "slug",
       "label": {
         "en": "Short name",
         "fr": "Nom court"
       },
-      "type": "text",
       "placeholder": "perso",
       "required": true,
       "pattern": "^[a-z0-9-]{1,32}$"
     },
     {
-      "key": "address",
+      "name": "address",
+      "kind": "value",
+      "type": "email",
       "label": {
         "en": "Address",
         "fr": "Adresse"
       },
-      "type": "email",
       "placeholder": "you@example.com",
       "required": true
     },
     {
-      "key": "imap",
+      "name": "imap",
+      "kind": "value",
+      "type": "hostport",
       "label": {
         "en": "IMAP server",
         "fr": "Serveur IMAP"
       },
-      "type": "text",
       "placeholder": "imap.example.com:993"
     },
     {
-      "key": "smtp",
+      "name": "smtp",
+      "kind": "value",
+      "type": "hostport",
       "label": {
         "en": "SMTP server",
         "fr": "Serveur SMTP"
       },
-      "type": "text",
       "placeholder": "smtp.example.com:587"
     },
     {
-      "key": "login",
+      "name": "login",
+      "kind": "value",
+      "type": "text",
       "label": {
         "en": "Login",
         "fr": "Identifiant"
       },
-      "type": "text",
       "placeholder": {
         "en": "often the address",
         "fr": "souvent l'adresse"
       }
     },
     {
-      "key": "sendTo",
+      "name": "sendTo",
+      "kind": "value",
+      "type": "email-list",
       "label": {
         "en": "Send only to (optional)",
         "fr": "Envoyer seulement à (facultatif)"
       },
-      "type": "text",
       "placeholder": {
         "en": "me@example.com, other@example.com (empty: anyone, after your yes)",
         "fr": "moi@exemple.ch, autre@exemple.ch (vide : à tous, après ton oui)"
       }
     },
     {
-      "key": "security",
+      "name": "security",
+      "kind": "value",
+      "type": "select",
       "label": {
         "en": "Security",
         "fr": "Sécurité"
       },
-      "type": "select",
       "default": "auto",
       "options": [
         {
@@ -112,11 +140,11 @@
           }
         }
       ]
-    }
-  ],
-  "secrets": [
+    },
     {
-      "name": "mail/{instance}",
+      "name": "password",
+      "kind": "secret",
+      "secret": "mail/{id}",
       "label": {
         "en": "Password (app password)",
         "fr": "Mot de passe (d'application)"
@@ -124,7 +152,18 @@
       "help": {
         "en": "Preferably an app password, not the account's.",
         "fr": "De préférence un mot de passe d'application, pas celui du compte."
-      }
+      },
+      "consumers": [
+        "himalaya"
+      ]
     }
+  ],
+  "runs": "vm",
+  "network": [
+    "{imap}",
+    "{smtp}"
+  ],
+  "persist": [
+    "~/.cache/himalaya"
   ]
 }

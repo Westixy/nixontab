@@ -1,21 +1,21 @@
 # Module system
 
 **Status:** partial (catalogue and configuration; no image built from them yet)
-**Code:** `ui/public/modules/` (`index.json`, `<id>/module.json`, `module.schema.json`), `ui/src/catalog.ts` (loader), `server/src/secrets.rs` (`modules`, `set_modules`), `server/src/api.rs` (`/api/modules`), `shell/src/desk.rs` (Modules page)
+**Code:** `ui/public/modules/` (`index.json`, `<publisher>/<name>/module.json`, `module.schema.json`), `ui/src/catalog.ts` (loader), `server/src/secrets.rs` (`modules`, `set_modules`), `server/src/api.rs` (`/api/modules`), `shell/src/desk.rs` (Modules page)
 
 ## Index
 <!-- index -->
 - L22: TL;DR
 - L32: Technical documentation
   - L34: Catalogue (`ui/public/modules/`)
-  - L58: Configuration (per user, `GET|PUT /api/modules`)
-  - L68: Status of a module (Bureau)
-- L73: Dependencies
-- L83: Known problems
-- L91: TODO
-- L103: Tests
-  - L105: Covered
-  - L114: Not covered
+  - L61: Configuration (per user, `GET|PUT /api/modules`)
+  - L71: Status of a module (Bureau)
+- L76: Dependencies
+- L86: Known problems
+- L94: TODO
+- L106: Tests
+  - L108: Covered
+  - L117: Not covered
 
 <!-- /index -->
 
@@ -33,10 +33,13 @@ session start (guest-secrets.md).
 
 ### Catalogue (`ui/public/modules/`)
 
-One manifest per module, `ui/public/modules/<id>/module.json` (format 1,
-schema `module.schema.json`), listed in order by `index.json`; the loader
-(`ui/src/catalog.ts`) gives the Bureau `{ version, modules }`, the entries
-below (what `catalog.json` held until 2026-12-01). The overhaul (format 2,
+One manifest per module, `ui/public/modules/<publisher>/<name>/module.json`
+(**format 2** since 2026-12-01, schema `module.schema.json`: namespaced id,
+`kind`, `type`, typed `params`, `runs`, `network`, secrets' `consumers`),
+listed in order by `index.json`. The loader (`ui/src/catalog.ts`) keeps the
+manifests and adapts them for the Bureau to `{ version, modules }` keyed by
+their `legacyId`, the entries below (what `catalog.json` held until
+2026-12-01). The overhaul (format 2,
 types, the server as source of truth) and the marketplace:
 [module-marketplace.md](module-marketplace.md).
 

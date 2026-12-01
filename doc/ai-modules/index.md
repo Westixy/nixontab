@@ -61,8 +61,9 @@ numbers**, **TL;DR**, **parameters**, technical documentation,
 | Dolibarr | `accounting` | user (orga planned) | planned | [accounting-dolibarr.md](accounting-dolibarr.md) |
 | MCP server | `mcp` | user / orga | planned | [mcp-server.md](mcp-server.md) |
 
-Today's catalogue (one manifest per module, `ui/public/modules/<id>/module.json`)
-still has the first, untyped shape (assistant, mail, compta, sites, with their secrets inline);
-moving it to typed modules with module parameters is a TODO of
+Today's catalogue (one format 2 manifest per module, `ui/public/modules/mowgli/<name>/module.json`:
+`mowgli/assistant`, `mowgli/himalaya`, `mowgli/dolibarr`, `mowgli/website`) is typed
+(`kind`, `type`, typed params) but not yet split into providers and projects (the
+assistant still holds the Anthropic key, the website its FTP host); the split is a TODO of
 [modules.md](../functionnalities/modules.md#todo), planned in
 [module-marketplace.md](../functionnalities/module-marketplace.md) (format 2, one vocabulary of types).

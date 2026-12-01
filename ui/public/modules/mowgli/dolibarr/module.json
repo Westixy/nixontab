@@ -1,42 +1,64 @@
 {
-  "$schema": "../module.schema.json",
-  "manifest": 1,
-  "id": "compta",
+  "$schema": "../../module.schema.json",
+  "manifest": 2,
+  "id": "mowgli/dolibarr",
+  "legacyId": "compta",
+  "version": "1.0.0",
+  "kind": "provider",
+  "type": "accounting",
   "name": {
     "en": "Accounting",
     "fr": "Compta"
   },
-  "icon": "compta",
   "summary": {
     "en": "Your Dolibarr accounting: clients, time, invoices (Swiss QR-bill), payments.",
     "fr": "Ta compta Dolibarr : clients, temps, factures (QR-facture suisse), paiements."
   },
-  "status": "available",
+  "icon": "compta",
+  "keywords": {
+    "en": [
+      "accounting",
+      "invoices",
+      "clients",
+      "payments",
+      "dolibarr"
+    ],
+    "fr": [
+      "compta",
+      "comptabilité",
+      "factures",
+      "clients",
+      "paiements",
+      "dolibarr"
+    ]
+  },
   "space": "compta",
-  "fields": [
+  "params": [
     {
-      "key": "url",
+      "name": "url",
+      "kind": "value",
+      "type": "url",
       "label": {
         "en": "Dolibarr address",
         "fr": "Adresse de Dolibarr"
       },
-      "type": "url",
       "placeholder": "https://compta.example.com",
       "required": true
     },
     {
-      "key": "user",
+      "name": "user",
+      "kind": "value",
+      "type": "text",
       "label": {
         "en": "API user",
         "fr": "Utilisateur API"
       },
-      "type": "text",
       "placeholder": "baloo"
-    }
-  ],
-  "secrets": [
+    },
     {
-      "name": "compta/dolibarr",
+      "name": "apiKey",
+      "kind": "secret",
+      "secret": "compta/dolibarr",
       "label": {
         "en": "Dolibarr API key",
         "fr": "Clé API Dolibarr"
@@ -44,7 +66,12 @@
       "help": {
         "en": "Dolibarr → your user → API key.",
         "fr": "Dolibarr → ton utilisateur → Clé API."
-      }
+      },
+      "consumers": []
     }
+  ],
+  "runs": "vm",
+  "network": [
+    "{url}"
   ]
 }

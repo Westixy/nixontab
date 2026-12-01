@@ -1,34 +1,48 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://nixontab/modules/module.schema.json",
-  "title": "nixontab module manifest (format 1)",
-  "description": "One module of the built-in catalogue: ui/public/modules/<id>/module.json. Format 1 is today's catalogue entry as it was in catalog.json, plus `$schema` and `manifest` (dropped by the loader, ui/src/catalog.ts). Plan: doc/functionnalities/module-marketplace.md.",
+  "title": "Mowgli module manifest (format 2)",
+  "description": "A module: ui/public/modules/<publisher>/<name>/module.json. Its kind, its type (the vocabulary of doc/functionnalities/module-marketplace.md, A3), its typed params (values and secrets), where it runs and what it reaches. The loader (ui/src/catalog.ts) adapts it to the Bureau's format-1 shape until the Bureau reads format 2 (M2).",
   "type": "object",
-  "required": ["manifest", "id", "name", "icon", "summary", "status"],
+  "required": ["manifest", "id", "legacyId", "version", "kind", "name", "summary", "icon", "keywords", "params", "runs"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "manifest": { "const": 1, "description": "The manifest format." },
-    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "description": "Also the directory's name and the key in the user's module configuration." },
+    "manifest": { "const": 2, "description": "The manifest format." },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}/[a-z][a-z0-9-]{0,31}$", "description": "publisher/name (D9: every id is namespaced, built-ins are mowgli/…); also the module's directory." },
+    "legacyId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "description": "Its key in the users' saved configuration until the migration (M2, A6)." },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "kind": { "type": "string", "enum": ["provider", "agent", "project"], "description": "provider: I/O behind an MCP API; agent: an engine wrapper; project: a template composing providers." },
+    "type": { "type": "string", "enum": ["secret", "ai", "gitforge", "host", "mail", "accounting", "storage", "ssh", "mcp", "website"], "description": "The provider's type (A3), or the project's (website, accounting)." },
     "name": { "$ref": "#/$defs/text" },
-    "icon": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "An icon known to the Bureau (shell/src/desk.rs, icon())." },
     "summary": { "$ref": "#/$defs/text" },
-    "status": { "type": "string", "enum": ["available"] },
+    "icon": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "An icon known to the Bureau (shell/src/desk.rs, icon())." },
+    "keywords": {
+      "type": "object",
+      "description": "Plain words a non-technical user would search with (the marketplace's « Que veux-tu faire ? »), per language; English required (D11).",
+      "required": ["en"],
+      "additionalProperties": false,
+      "properties": { "en": { "$ref": "#/$defs/words" }, "fr": { "$ref": "#/$defs/words" } }
+    },
     "space": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "The module has a space in the Bureau." },
     "instances": {
       "type": "object",
-      "description": "The module has several instances (mailboxes, sites); `{instance}` in a secret name is the instance's idField value.",
-      "required": ["label", "add", "idField"],
+      "description": "Several instances (mailboxes, sites), named by the value param idParam.",
+      "required": ["label", "add", "idParam"],
       "additionalProperties": false,
       "properties": {
         "label": { "$ref": "#/$defs/text" },
         "add": { "$ref": "#/$defs/text" },
-        "idField": { "type": "string" }
+        "idParam": { "type": "string" }
       }
     },
-    "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
-    "secrets": { "type": "array", "items": { "$ref": "#/$defs/secret" } }
+    "params": { "type": "array", "items": { "$ref": "#/$defs/param" }, "description": "In the order the Bureau shows them; values first, then secrets." },
+    "runs": { "type": "string", "enum": ["vm", "server", "page"], "description": "Where its code runs (D5: built-in and curated may run on the server)." },
+    "network": { "type": "array", "items": { "type": "string", "pattern": "^([a-z0-9.-]+|\\{[a-zA-Z][a-zA-Z0-9]*\\})(:[0-9]+)?$" }, "description": "Hosts it reaches; {param} is a value param's host." },
+    "persist": { "type": "array", "items": { "type": "string", "pattern": "^~/" }, "description": "Paths a light snapshot keeps (light-snapshots.md)." }
   },
+  "if": { "properties": { "kind": { "enum": ["provider", "project"] } } },
+  "then": { "required": ["type"] },
   "$defs": {
     "text": {
       "description": "A text, plain or one per language (English required).",
@@ -42,16 +56,24 @@
         }
       ]
     },
-    "field": {
+    "words": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "param": {
       "type": "object",
-      "required": ["key", "label", "type"],
+      "required": ["name", "kind", "label"],
+      "properties": { "kind": { "enum": ["value", "secret"] } },
+      "oneOf": [{ "$ref": "#/$defs/value" }, { "$ref": "#/$defs/secret" }]
+    },
+    "value": {
+      "type": "object",
+      "required": ["name", "kind", "type", "label"],
       "additionalProperties": false,
       "properties": {
-        "key": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]*$" },
+        "name": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]*$" },
+        "kind": { "const": "value" },
+        "type": { "type": "string", "enum": ["text", "slug", "email", "email-list", "url", "hostport", "path", "model", "select"], "description": "slug, hostport, email-list, path and model show as text in the Bureau; the server checks them (A4)." },
         "label": { "$ref": "#/$defs/text" },
-        "type": { "type": "string", "enum": ["text", "email", "url", "select"] },
-        "default": { "type": "string" },
         "placeholder": { "$ref": "#/$defs/text" },
+        "default": { "type": "string" },
         "required": { "type": "boolean" },
         "pattern": { "type": "string" },
         "options": {
@@ -63,20 +85,30 @@
             "additionalProperties": false,
             "properties": { "value": { "type": "string" }, "label": { "$ref": "#/$defs/text" } }
           }
-        }
+        },
+        "when": { "$ref": "#/$defs/when" }
       },
       "if": { "properties": { "type": { "const": "select" } } },
       "then": { "required": ["options"] }
     },
     "secret": {
       "type": "object",
-      "required": ["name", "label"],
+      "required": ["name", "kind", "secret", "label", "consumers"],
       "additionalProperties": false,
       "properties": {
-        "name": { "type": "string", "pattern": "^[a-z0-9._-]+(/([a-z0-9._-]+|\\{instance\\}))*$", "description": "A vault name; `{instance}` is replaced by the instance id." },
+        "name": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]*$" },
+        "kind": { "const": "secret" },
+        "secret": { "type": "string", "pattern": "^[a-z0-9._-]+(/([a-z0-9._-]+|\\{[a-zA-Z][a-zA-Z0-9]*\\}))*$", "description": "Its vault name; {param} is replaced by that value param (the instance's id)." },
         "label": { "$ref": "#/$defs/text" },
-        "help": { "$ref": "#/$defs/text" }
+        "help": { "$ref": "#/$defs/text" },
+        "required": { "type": "boolean" },
+        "consumers": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9._-]+$" }, "description": "The guest programs that may read it (→ nixontab.secrets and the page's allowlist, A7); [] = never in the VM." },
+        "when": { "$ref": "#/$defs/when" }
       }
+    },
+    "when": {
+      "type": "object",
+      "description": "Shown and needed only when these select params have these values: { \"publish\": \"ftp\" }."
     }
   }
 }

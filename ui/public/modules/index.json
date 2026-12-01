@@ -2,9 +2,9 @@
   "$schema": "./index.schema.json",
   "version": 1,
   "modules": [
-    "assistant",
-    "mail",
-    "compta",
-    "sites"
+    "mowgli/assistant",
+    "mowgli/himalaya",
+    "mowgli/dolibarr",
+    "mowgli/website"
   ]
 }

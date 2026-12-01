@@ -1,25 +1,44 @@
 {
-  "$schema": "../module.schema.json",
-  "manifest": 1,
-  "id": "assistant",
+  "$schema": "../../module.schema.json",
+  "manifest": 2,
+  "id": "mowgli/assistant",
+  "legacyId": "assistant",
+  "version": "1.0.0",
+  "kind": "agent",
   "name": {
     "en": "Assistant",
     "fr": "Assistant"
   },
-  "icon": "assistant",
   "summary": {
     "en": "Your assistant: it reads your mail, updates your sites and keeps your accounts with you.",
     "fr": "Ton assistant : il lit ton courrier, met à jour tes sites et tient ta compta avec toi."
   },
-  "status": "available",
-  "fields": [
+  "icon": "assistant",
+  "keywords": {
+    "en": [
+      "assistant",
+      "ai",
+      "chat",
+      "help",
+      "claude"
+    ],
+    "fr": [
+      "assistant",
+      "ia",
+      "discuter",
+      "aide",
+      "claude"
+    ]
+  },
+  "params": [
     {
-      "key": "engine",
+      "name": "engine",
+      "kind": "value",
+      "type": "select",
       "label": {
         "en": "Engine",
         "fr": "Moteur"
       },
-      "type": "select",
       "default": "claude",
       "options": [
         {
@@ -39,19 +58,20 @@
       ]
     },
     {
-      "key": "model",
+      "name": "model",
+      "kind": "value",
+      "type": "model",
       "label": {
         "en": "Model",
         "fr": "Modèle"
       },
-      "type": "text",
-      "default": "claude-sonnet-5-5",
-      "placeholder": "claude-sonnet-5-5"
-    }
-  ],
-  "secrets": [
+      "placeholder": "claude-sonnet-5-5",
+      "default": "claude-sonnet-5-5"
+    },
     {
-      "name": "llm/anthropic",
+      "name": "apiKey",
+      "kind": "secret",
+      "secret": "llm/anthropic",
       "label": {
         "en": "Anthropic API key",
         "fr": "Clé API Anthropic"
@@ -59,7 +79,12 @@
       "help": {
         "en": "console.anthropic.com → API keys. It stays encrypted; the machine never sees it.",
         "fr": "console.anthropic.com → API keys. Elle reste chiffrée ; la machine ne la voit jamais."
-      }
+      },
+      "consumers": []
     }
+  ],
+  "runs": "page",
+  "network": [
+    "api.anthropic.com"
   ]
 }

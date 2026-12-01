@@ -15,9 +15,9 @@
 - L194: Dependencies
 - L201: Known problems
 - L208: TODO
-- L226: Tests
-  - L228: Covered
-  - L236: Not covered
+- L227: Tests
+  - L229: Covered
+  - L237: Not covered
 
 <!-- /index -->
 
@@ -214,8 +214,9 @@ directives → the index (modules and tools).
   packages pre-installed in the base image. Linked from guest-system.md,
   lean-image.md, modules.md.
 - Move the catalogue to manifests with these fields: one file per module is
-  done (format 1, `ui/public/modules/<id>/module.json`); these fields are
-  format 2, planned in [module-marketplace.md](module-marketplace.md) (A2).
+  done in format 2 (`ui/public/modules/<publisher>/<name>/module.json`,
+  [module-marketplace.md](module-marketplace.md) A2); `provides` (NixOS
+  module, files, MCP, tools, directives) is still to add.
 - Tool effects and **technical confirmations** in the agent: a send or a
   publish is a tool that needs the user's click (shown as buttons,
   ux-overhaul.md), not a rule in the prompt; for mail, a wrapper that checks

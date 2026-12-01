@@ -1,17 +1,38 @@
 {
-  "$schema": "../module.schema.json",
-  "manifest": 1,
-  "id": "sites",
+  "$schema": "../../module.schema.json",
+  "manifest": 2,
+  "id": "mowgli/website",
+  "legacyId": "sites",
+  "version": "1.0.0",
+  "kind": "project",
+  "type": "website",
   "name": {
     "en": "Websites",
     "fr": "Sites web"
   },
-  "icon": "sites",
   "summary": {
     "en": "Your sites: edit, preview, publish on GitHub, over FTP or SSH.",
     "fr": "Tes sites : modifier, prévisualiser, publier sur GitHub, en FTP ou en SSH."
   },
-  "status": "available",
+  "icon": "sites",
+  "keywords": {
+    "en": [
+      "website",
+      "site",
+      "web page",
+      "publish",
+      "github pages",
+      "ftp"
+    ],
+    "fr": [
+      "site",
+      "site web",
+      "page web",
+      "publier",
+      "hébergement",
+      "ftp"
+    ]
+  },
   "space": "sites",
   "instances": {
     "label": {
@@ -22,27 +43,29 @@
       "en": "Add a site",
       "fr": "Ajouter un site"
     },
-    "idField": "id"
+    "idParam": "id"
   },
-  "fields": [
+  "params": [
     {
-      "key": "id",
+      "name": "id",
+      "kind": "value",
+      "type": "slug",
       "label": {
         "en": "Short name",
         "fr": "Nom court"
       },
-      "type": "text",
       "placeholder": "mysite",
       "required": true,
       "pattern": "^[a-z0-9-]{1,32}$"
     },
     {
-      "key": "publish",
+      "name": "publish",
+      "kind": "value",
+      "type": "select",
       "label": {
         "en": "Publishing",
         "fr": "Publication"
       },
-      "type": "select",
       "default": "github",
       "options": [
         {
@@ -69,30 +92,32 @@
       ]
     },
     {
-      "key": "source",
+      "name": "source",
+      "kind": "value",
+      "type": "text",
       "label": {
         "en": "Repository or server",
         "fr": "Dépôt ou serveur"
       },
-      "type": "text",
       "placeholder": {
         "en": "github.com/me/mysite or ftp.host.com",
         "fr": "github.com/moi/monsite ou ftp.hebergeur.ch"
       }
     },
     {
-      "key": "path",
+      "name": "path",
+      "kind": "value",
+      "type": "path",
       "label": {
         "en": "Remote folder",
         "fr": "Dossier distant"
       },
-      "type": "text",
       "placeholder": "/www"
-    }
-  ],
-  "secrets": [
+    },
     {
-      "name": "ftp/{instance}",
+      "name": "ftpPassword",
+      "kind": "secret",
+      "secret": "ftp/{id}",
       "label": {
         "en": "FTP password",
         "fr": "Mot de passe FTP"
@@ -100,7 +125,17 @@
       "help": {
         "en": "Only for FTP publishing. GitHub: \"Connect GitHub\" in Account; SSH: your SSH key (Account).",
         "fr": "Seulement pour une publication FTP. GitHub : « Connecter GitHub » dans Compte ; SSH : ta clé SSH (Compte)."
+      },
+      "consumers": [
+        "lftp"
+      ],
+      "when": {
+        "publish": "ftp"
       }
     }
+  ],
+  "runs": "vm",
+  "network": [
+    "{source}"
   ]
 }

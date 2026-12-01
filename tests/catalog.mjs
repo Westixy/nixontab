@@ -1,8 +1,8 @@
-// The built-in module catalogue as manifests (ui/public/modules/, loader
-// ui/src/catalog.ts): every manifest valid against its JSON schema, a few
-// rules a schema cannot say, and the loader's output exactly today's
+// The module catalogue as format-2 manifests (ui/public/modules/<publisher>/<name>/,
+// loader ui/src/catalog.ts): every manifest valid against its JSON schema, the
+// rules a schema cannot say, and the loader's adapted output exactly today's
 // catalogue (tests/fixtures/catalog-v1.json, the former catalog.json), so the
-// Bureau and ~/.session-config/ see no change.
+// Bureau and ~/.session-config/ see no change until M2.
 // usage: node --experimental-strip-types tests/catalog.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -55,42 +55,62 @@ function validate(schema, value, at = "", rootSchema = schema) {
 // The validator itself refuses what it should.
 const moduleSchema = read(path.join(dir, "module.schema.json"));
 const indexSchema = read(path.join(dir, "index.schema.json"));
-const good = { manifest: 1, id: "x", name: "X", icon: "x", summary: { en: "x" }, status: "available" };
+const good = { manifest: 2, id: "a/x", legacyId: "x", version: "1.0.0", kind: "provider", type: "mail", name: "X", summary: { en: "x" },
+  icon: "x", keywords: { en: ["x"] }, runs: "vm",
+  params: [{ name: "host", kind: "value", type: "hostport", label: "H" }, { name: "pw", kind: "secret", secret: "mail/x", label: "P", consumers: [] }] };
 assert.deepEqual(validate(moduleSchema, good), []);
-for (const bad of [{ ...good, manifest: 2 }, { ...good, id: "X" }, { ...good, extra: 1 }, { ...good, summary: { fr: "x" } },
-  { ...good, fields: [{ key: "a", label: "A", type: "select" }] }, { ...good, secrets: [{ name: "Mail/x", label: "x" }] }])
-  assert.notDeepEqual(validate(moduleSchema, bad), [], `should be refused: ${JSON.stringify(bad)}`);
+const param = (p) => ({ ...good, params: [p] });
+for (const bad of [{ ...good, manifest: 1 }, { ...good, id: "x" }, { ...good, id: "A/x" }, { ...good, extra: 1 }, { ...good, summary: { fr: "x" } },
+  { ...good, type: undefined }, { ...good, type: "llm-provider" }, { ...good, kind: "tool" }, { ...good, runs: "cloud" }, { ...good, keywords: { fr: ["x"] } },
+  param({ name: "a", kind: "value", type: "select", label: "A" }), param({ name: "a", kind: "value", type: "colour", label: "A" }),
+  param({ name: "pw", kind: "secret", secret: "Mail/x", label: "P", consumers: [] }), param({ name: "pw", kind: "secret", secret: "mail/x", label: "P" }),
+  param({ name: "pw", kind: "secret", secret: "mail/x", label: "P", consumers: [], type: "text" }), { ...good, network: ["https://x"] }])
+  assert.notDeepEqual(validate(moduleSchema, JSON.parse(JSON.stringify(bad))), [], `should be refused: ${JSON.stringify(bad)}`);
+assert.deepEqual(validate(moduleSchema, JSON.parse(JSON.stringify({ ...good, kind: "agent", type: undefined }))), [], "an agent needs no type");
 
 // Every manifest: valid, and the rules a schema does not express.
 const index = read(path.join(dir, "index.json"));
 assert.deepEqual(validate(indexSchema, index), [], "index.json");
 assert.equal(new Set(index.modules).size, index.modules.length, "index.json: duplicate ids");
-const dirs = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+const dirs = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())
+  .flatMap((p) => fs.readdirSync(path.join(dir, p.name), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `${p.name}/${e.name}`)).sort();
 assert.deepEqual(dirs, [...index.modules].sort(), "every module directory is listed in index.json, and only those");
+const legacy = new Set();
 for (const id of index.modules) {
   const m = read(path.join(dir, id, "module.json"));
   assert.deepEqual(validate(moduleSchema, m), [], `${id}/module.json`);
-  assert.equal(m.id, id, `${id}/module.json: id is the directory's name`);
-  const keys = (m.fields ?? []).map((f) => f.key);
-  assert.equal(new Set(keys).size, keys.length, `${id}: duplicate field keys`);
-  if (m.instances) assert.ok(keys.includes(m.instances.idField), `${id}: instances.idField is not a field`);
-  for (const s of m.secrets ?? []) assert.ok(!s.name.includes("{instance}") || m.instances, `${id}: ${s.name} without instances`);
-  for (const f of m.fields ?? []) {
-    if (f.options && f.default != null) assert.ok(f.options.some((o) => o.value === f.default), `${id}.${f.key}: default not an option`);
-    if (f.pattern) new RegExp(f.pattern);
+  assert.equal(m.id, id, `${id}/module.json: id is the directory's path`);
+  assert.ok(!legacy.has(m.legacyId), `${id}: legacyId ${m.legacyId} twice`); legacy.add(m.legacyId);
+  const names = m.params.map((p) => p.name);
+  assert.equal(new Set(names).size, names.length, `${id}: duplicate param names`);
+  const values = new Map(m.params.filter((p) => p.kind === "value").map((p) => [p.name, p]));
+  assert.ok(m.params.findIndex((p) => p.kind === "secret") === -1 || m.params.slice(m.params.findIndex((p) => p.kind === "secret")).every((p) => p.kind === "secret"), `${id}: values first, then secrets`);
+  if (m.instances) assert.ok(values.has(m.instances.idParam), `${id}: instances.idParam is not a value param`);
+  for (const p of m.params) {
+    if (p.options && p.default != null) assert.ok(p.options.some((o) => o.value === p.default), `${id}.${p.name}: default not an option`);
+    if (p.pattern) new RegExp(p.pattern);
+    for (const [k, v] of Object.entries(p.when ?? {})) {
+      const sel = values.get(k);
+      assert.ok(sel?.type === "select" && sel.options.some((o) => o.value === v), `${id}.${p.name}: when ${k}=${v} is not a select's option`);
+    }
+    if (p.kind === "secret") for (const [, ref] of p.secret.matchAll(/\{([^}]+)\}/g))
+      assert.ok(ref === m.instances?.idParam, `${id}.${p.name}: {${ref}} in ${p.secret} is not the instances' idParam`);
   }
+  for (const h of m.network ?? []) for (const [, ref] of h.matchAll(/\{([^}]+)\}/g)) assert.ok(values.has(ref), `${id}: network {${ref}} is not a value param`);
 }
 
-// The loader gives exactly today's catalogue.
+// The loader adapts them to exactly today's catalogue, and keeps the manifests.
 const fromDisk = (p) => Promise.resolve(read(path.join(dir, p)));
 const catalog = await loadCatalogFrom(fromDisk);
-assert.deepEqual(catalog, read(path.join(root, "tests/fixtures/catalog-v1.json")), "the loader's catalogue differs from catalog-v1.json");
-assert.deepEqual(catalog.modules.map((m) => m.id), index.modules, "the catalogue keeps index.json's order");
+assert.deepEqual({ version: catalog.version, modules: catalog.modules }, read(path.join(root, "tests/fixtures/catalog-v1.json")), "the adapted catalogue differs from catalog-v1.json");
+assert.deepEqual(catalog.manifests.map((m) => m.id), index.modules, "the manifests keep index.json's order");
+assert.ok(catalog.manifests.every((m) => !("$schema" in m)), "the manifests without $schema");
 
 // And refuses a broken one, as a broken catalog.json was refused.
 const broken = (patch) => loadCatalogFrom((p) => p === "index.json" ? fromDisk(p) : fromDisk(p).then((m) => ({ ...m, ...patch(m) })));
 await assert.rejects(broken((m) => ({ id: m.id + "x" })), /id/);
-await assert.rejects(broken(() => ({ manifest: 2 })), /format 1/);
+await assert.rejects(broken(() => ({ manifest: 1 })), /format 2/);
+await assert.rejects(broken(() => ({ params: undefined })), /params/);
 await assert.rejects(loadCatalogFrom((p) => p === "index.json" ? Promise.resolve({ version: 1, modules: ["../x"] }) : fromDisk(p)), /bad id/);
 
-console.log(`ok: module catalogue (${index.modules.join(", ")}), same as catalog-v1.json`);
+console.log(`ok: module catalogue (${index.modules.join(", ")}), format 2, adapted = catalog-v1.json`);
