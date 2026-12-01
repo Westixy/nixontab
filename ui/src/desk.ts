@@ -129,6 +129,15 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
   const refresh = () => refreshSession(ctx).catch((e) => console.warn('refresh:', e))
   void refresh()
 
+  /** himalaya's output, or its error (colours off, in plain words). */
+  const himalaya = async (args: string[]): Promise<string> => {
+    const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+    const r = await vm.exec(`NO_COLOR=1 TERM=dumb himalaya ${args.map(q).join(' ')}`, { timeoutMs: 60_000, maxOutput: 400_000 })
+    const out = r.output.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+    if (r.exitCode !== 0) throw new Error(out.trim().split('\n').filter(Boolean).slice(-3).join(' · ') || `himalaya: exit ${r.exitCode}`)
+    return out
+  }
+
   const bridge = {
     info: async () => {
       const [cat, modules, secrets, ssh] = await Promise.all([
@@ -196,6 +205,13 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
       location.reload()
     },
     setStartInterface: (ui: Interface) => rememberInterface(ui),
+    // The Courrier space (desk.rs, view_courrier): himalaya in the VM, as the
+    // user, on the session's configuration (its password through nixontab-secret).
+    mailList: async (account: string, page: number) => {
+      const r = await himalaya(['envelope', 'list', '-a', account, '-p', String(Math.max(1, page | 0)), '-s', '25', '-o', 'json'])
+      return JSON.parse(r)
+    },
+    mailRead: async (account: string, id: string) => himalaya(['message', 'read', '-a', account, id]),
     finishOnboarding: () => {
       try { localStorage.setItem(ONBOARDED_KEY, 'true') } catch {}
       settingsChanged(0)

@@ -63,7 +63,7 @@ multi-account, JSON output). Several accounts: one module instance each.
 
 - A technical gate for sending (a wrapper checking `sendTo`): see
   [module-protocol.md](../functionnalities/module-protocol.md#todo).
-- The Courrier space (list, read, drafts; from ui-user.md).
+- The Courrier space: list and read done (ux-overhaul.md step E); drafts and replies, folders, search left.
 
 ## Tests
 

@@ -76,6 +76,11 @@ extern "C" {
     /// The key's actions (newKey, toServer, keep, unlock, unlockPasskey): the key's new state.
     #[wasm_bindgen(method, catch, js_name = keyAction)]
     async fn key_action(this: &DeskBridge, name: &str, arg: JsValue) -> Result<JsValue, JsValue>;
+    /// The Courrier space: a page of envelopes (himalaya's JSON) and a message's text.
+    #[wasm_bindgen(method, catch, js_name = mailList)]
+    async fn mail_list(this: &DeskBridge, account: &str, page: u32) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = mailRead)]
+    async fn mail_read(this: &DeskBridge, account: &str, id: &str) -> Result<JsValue, JsValue>;
     /// The onboarding is done (remembered in the user's settings).
     #[wasm_bindgen(method, js_name = finishOnboarding)]
     fn finish_onboarding(this: &DeskBridge);
@@ -2056,9 +2061,164 @@ fn view_assistant(d: Desk) -> impl IntoView {
 
 // --- spaces --------------------------------------------------------------------------
 
+// --- the Courrier space ---------------------------------------------------------------
+
+#[derive(Clone, Deserialize, PartialEq, Default)]
+struct Addr {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    addr: String,
+}
+
+/// One envelope, as `himalaya envelope list -o json` gives it.
+#[derive(Clone, Deserialize, PartialEq)]
+struct Envelope {
+    id: String,
+    #[serde(default)]
+    flags: Vec<String>,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    from: Addr,
+    #[serde(default)]
+    date: String,
+}
+
+/// Courrier (ux-overhaul.md step E): the mailboxes of the Mail module, their
+/// latest messages and reading one, through himalaya in the VM. Reading marks
+/// the message as read, as in any mail client. Sending stays with Baloo,
+/// after the user's yes.
+fn view_courrier(d: Desk, m: ModuleDef) -> impl IntoView {
+    let accounts: Vec<(String, String)> = d.module_cfg(&m.id).get("instances").and_then(Value::as_array).cloned().unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| {
+            let id = i.get("id").and_then(Value::as_str)?.to_owned();
+            let addr = i.get("address").and_then(Value::as_str).unwrap_or(&id).to_owned();
+            (!id.is_empty()).then_some((id, addr))
+        })
+        .collect();
+    let account = RwSignal::new(accounts.first().map(|a| a.0.clone()));
+    let page = RwSignal::new(1u32);
+    let list = RwSignal::new(Vec::<Envelope>::new());
+    let more = RwSignal::new(false);
+    let loading = RwSignal::new(false);
+    let problem = RwSignal::new(None::<String>);
+    let open = RwSignal::new(None::<String>);
+    let body = RwSignal::new(None::<Result<String, String>>);
+    let load = move |p: u32| {
+        let Some(acc) = account.get_untracked() else { return };
+        let bridge = d.bridge.get_value();
+        loading.set(true);
+        problem.set(None);
+        spawn_local(async move {
+            let r = bridge.mail_list(&acc, p).await;
+            loading.set(false);
+            match r.map(serde_wasm_bindgen::from_value::<Vec<Envelope>>) {
+                Ok(Ok(items)) => {
+                    more.set(items.len() >= 25);
+                    page.set(p);
+                    if p == 1 { list.set(items) } else { list.update(|l| l.extend(items)) }
+                }
+                Ok(Err(e)) => problem.set(Some(e.to_string())),
+                Err(e) => problem.set(Some(err_text(e))),
+            }
+        });
+    };
+    let read = move |id: String| {
+        let Some(acc) = account.get_untracked() else { return };
+        let bridge = d.bridge.get_value();
+        open.set(Some(id.clone()));
+        body.set(None);
+        spawn_local(async move {
+            let r = bridge.mail_read(&acc, &id).await;
+            body.set(Some(r.map(|v| v.as_string().unwrap_or_default()).map_err(err_text)));
+            // Read now: no more "unread" dot.
+            list.update(|l| if let Some(e) = l.iter_mut().find(|e| e.id == id) { if !e.flags.iter().any(|f| f == "Seen") { e.flags.push("Seen".into()); } });
+        });
+    };
+    Effect::new(move |_| { account.track(); load(1); });
+    let mid = m.id.clone();
+    let mid_p = m.id.clone();
+    let has_accounts = !accounts.is_empty();
+    view! {
+        <div class="page space-page courrier">
+            <header class="page-head">
+                <div class="with-ico"><span class=format!("badge-ico big {}", m.icon) inner_html=icon(&m.icon)></span>
+                    <div><h1>{m.name.get()}</h1><p>{tr("Your latest messages. Baloo can sort them, summarise them and draft the replies.")}</p></div></div>
+                <div class="head-actions">
+                    <button type="button" class="ghost" disabled=move || loading.get() || !has_accounts on:click=move |_| load(1)>
+                        {move || if loading.get() { tr("Loading…") } else { tr("Refresh") }}</button>
+                </div>
+            </header>
+            {(accounts.len() > 1).then(|| view! {
+                <nav class="mail-accounts">{accounts.iter().cloned().map(|(id, addr)| {
+                    let id2 = id.clone();
+                    view! { <button type="button" class="tab" class:on=move || account.get().as_deref() == Some(id.as_str())
+                        on:click=move |_| { open.set(None); account.set(Some(id2.clone())) }>{addr}</button> }
+                }).collect_view()}</nav>
+            })}
+            {if !has_accounts {
+                view! {
+                    <section class="card empty">
+                        <h2>{tr("No mailbox yet")}</h2>
+                        <p>{tr("Add one in Settings › Connections › Mail: its address, its server, its password.")}</p>
+                        <button type="button" class="primary" on:click=move |_| d.connection(&mid)>{tr("Add a mailbox")}</button>
+                    </section>
+                }.into_any()
+            } else {
+                view! {
+                    <div class="mail" class:reading=move || open.get().is_some()>
+                        <section class="card mail-list">
+                            {move || problem.get().map(|p| {
+                                let mid = mid_p.clone();
+                                view! {
+                                    <div class="mail-problem"><b>{tr("The mailbox did not answer.")}</b><small>{p}</small>
+                                        <button type="button" class="ghost small" on:click=move |_| d.connection(&mid)>{tr("Check its settings")}</button></div>
+                                }
+                            })}
+                            {move || (!loading.get() && problem.get().is_none() && list.with(Vec::is_empty)).then(|| view! { <p class="help mail-empty">{tr("No message.")}</p> })}
+                            <ul>
+                                {move || list.get().into_iter().map(|e| {
+                                    let id = e.id.clone();
+                                    let id2 = e.id.clone();
+                                    let unread = !e.flags.iter().any(|f| f == "Seen");
+                                    let who = e.from.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| e.from.addr.clone());
+                                    view! {
+                                        <li><button type="button" class="mail-row" class:unread=unread class:on=move || open.get().as_deref() == Some(id.as_str())
+                                            on:click=move |_| read(id2.clone())>
+                                            <span class="who">{who}</span>
+                                            <span class="subject">{if e.subject.is_empty() { tr("(no subject)").to_string() } else { e.subject.clone() }}</span>
+                                            <span class="date">{e.date.split(' ').next().unwrap_or("").to_owned()}</span>
+                                        </button></li>
+                                    }
+                                }).collect_view()}
+                            </ul>
+                            {move || more.get().then(|| view! { <button type="button" class="ghost more" disabled=move || loading.get() on:click=move |_| load(page.get_untracked() + 1)>{tr("More")}</button> })}
+                        </section>
+                        {move || open.get().map(|_| view! {
+                            <section class="card mail-read">
+                                <header><button type="button" class="ghost small" on:click=move |_| open.set(None)>{tr("Back")}</button></header>
+                                {move || match body.get() {
+                                    None => view! { <div class="loading"><span class="spinner"></span>{tr("Loading…")}</div> }.into_any(),
+                                    Some(Ok(text)) => view! { <pre class="mail-text">{text}</pre> }.into_any(),
+                                    Some(Err(e)) => view! { <p class="field-problem">{e}</p> }.into_any(),
+                                }}
+                            </section>
+                        })}
+                    </div>
+                }.into_any()
+            }}
+        </div>
+    }
+}
+
 fn view_space(d: Desk, space: String) -> impl IntoView {
     let m = d.info.with_untracked(|i| i.as_ref().and_then(|i| i.catalog.iter().find(|m| m.space.as_deref() == Some(&space)).cloned()));
     let Some(m) = m else { return view! { <div class="page"><p>{tr("Unknown space.")}</p></div> }.into_any() };
+    if space == "courrier" {
+        return view_courrier(d, m).into_any();
+    }
     let (lines, ask): (&[&str], &str) = match space.as_str() {
         "courrier" => (&[tr("Your mailboxes at a glance, sorted by Baloo (urgent, invoices, to answer)"), tr("Read, reply: Baloo drafts, you send"), tr("An invoice received goes to the accounting in one click")],
             tr("\"Baloo, what important came in since yesterday?\"")),

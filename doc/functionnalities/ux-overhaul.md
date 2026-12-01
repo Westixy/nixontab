@@ -13,9 +13,9 @@
 - L123: Dependencies
 - L128: Known problems
 - L132: TODO
-- L197: Tests
-  - L199: Covered
-  - L203: Not covered
+- L206: Tests
+  - L208: Covered
+  - L212: Not covered
 
 <!-- /index -->
 
@@ -180,8 +180,17 @@ revisit if needed:
   (9 checks). Left: Baloo greeting the user and proposing a first task (needs
   the persona in IronClaw); Home's checklist is still there for what was
   skipped.
-- **Next steps, in order**: E. the Courrier space; F. visible states, the
-  design system, admin.
+- **Step E, the Courrier space (done 2026-12-01, reading)**: the Mail
+  module's mailboxes (one tab each, by address), their latest messages
+  (himalaya's JSON in the VM: `envelope list -p -s 25 -o json`; unread
+  marked, "More" for the next page) and reading one (`message read`, then
+  marked read, as any mail client); a mailbox that does not answer says so
+  in plain words with a way to its settings; no mailbox: a way to add one.
+  Tested: `tests/ui-courrier.mjs` against a real IMAP server (dovecot,
+  started by the test; nixontabd with `--wisp-allow-private`), 5 checks.
+  Left: drafts and replies (Baloo drafts, the user's yes sends), "ask Baloo
+  about this message", attachments, folders, search.
+- **Next step**: F. visible states, the design system, admin.
 - **Step 1 (in progress, 2026-12-01)**: the information architecture as a
   clickable mock-up (a private Design artifact; its sources are kept out of git
   in `.ux-mockup/`): the map (where each setting goes), Startup (who + go),
