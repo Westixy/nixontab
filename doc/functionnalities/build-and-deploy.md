@@ -10,12 +10,12 @@
   - L32: Flake outputs
   - L56: The site's layout
   - L73: Deploying
-- L99: Dependencies
-- L104: Known problems
-- L114: TODO
-- L121: Tests
-  - L123: Covered
-  - L128: Not covered
+- L105: Dependencies
+- L110: Known problems
+- L120: TODO
+- L127: Tests
+  - L129: Covered
+  - L134: Not covered
 
 <!-- /index -->
 
@@ -83,12 +83,18 @@ What the test deployment does (2026-12-01), described generically:
    `nix copy` would drag the guest's whole closure along.
 3. **Swap and restart**: stop the service, move `site.new` → `site` and the
    new binary in place, start it. The service runs
-   `nixontabd --site <site> --listen 127.0.0.1:<port> --state <state> --admin <name>`
-   (a systemd unit).
+   `nixontabd --site <site> --listen 127.0.0.1:<port> --state <state> --behind-proxy --admin <name>`.
+   Use the hardened unit `deploy/nixontab.service`: a dedicated system user
+   owning only its state (`/var/lib/nixontab`), `ProtectSystem=strict`,
+   `NoNewPrivileges`, no capabilities, a syscall filter, memory and task
+   caps. Not as a user with sudo, nor sharing a user with other apps.
 4. **Reverse proxy** (Caddy, say) in front: TLS, and **basic auth** on the
-   whole site: otherwise `/wisp/` is an open TCP relay for anyone. The port
-   proxy needs a wildcard name and certificate for `p<port>-<token>.<host>`
-   (port-proxy.md).
+   whole site: `/wisp/` needs a grant, but anyone can make an anonymous user
+   and get one (server.md, "Abuse limits"). The port proxy needs a wildcard
+   name and certificate for `p<port>-<token>.<host>` (port-proxy.md); give
+   the site **its own registrable domain**, not a subdomain of one shared with
+   other apps: guest apps on `p…-….<host>` are same-site with every
+   `*.<that domain>` (cookies, SameSite).
 5. **Admin account**: admin names are reserved; create it on the host with
    `NIXONTAB_PASSWORD=… nixontabd --state <state> --create-user <name>`.
 6. Check: the site answers locally and through the proxy.

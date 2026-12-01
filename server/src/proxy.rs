@@ -40,6 +40,8 @@ use crate::AppState;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 /// Most proxies a user may have open at once.
 const MAX_PER_USER: usize = 16;
+/// How long the page has to connect a new proxy's control line.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct Proxy {
     user: String,
@@ -120,7 +122,15 @@ pub async fn open(State(state): State<AppState>, headers: HeaderMap, Json(req): 
         pending: Mutex::default(),
     });
     proxies.by_token.lock().unwrap().insert(token.clone(), proxy.clone());
-    proxies.by_ticket.lock().unwrap().insert(ticket.clone(), proxy);
+    proxies.by_ticket.lock().unwrap().insert(ticket.clone(), proxy.clone());
+    // A page that never connects its control line: the proxy goes.
+    let orphan = state.proxies.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(CONTROL_TIMEOUT).await;
+        if proxy.control.lock().unwrap().is_none() {
+            orphan.remove(&proxy);
+        }
+    });
     tracing::info!(user = %user.id, port = req.port, "proxy: open");
     let scheme = if headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https") { "https" } else { "http" };
     let url = format!("{scheme}://{}/", proxy_host(site_host, req.port, &token));
@@ -128,7 +138,10 @@ pub async fn open(State(state): State<AppState>, headers: HeaderMap, Json(req): 
 }
 
 /// `GET /api/proxy/{ticket}/control`: the page's control line.
-pub async fn control(State(state): State<AppState>, Path(ticket): Path<String>, ws: WebSocketUpgrade) -> Response {
+pub async fn control(State(state): State<AppState>, headers: HeaderMap, Path(ticket): Path<String>, ws: WebSocketUpgrade) -> Response {
+    if !crate::limits::same_origin(&headers) {
+        return crate::limits::cross_site();
+    }
     let Some(proxy) = state.proxies.by_ticket.lock().unwrap().get(&ticket).cloned() else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -154,7 +167,10 @@ pub async fn control(State(state): State<AppState>, Path(ticket): Path<String>, 
 }
 
 /// `GET /api/proxy/{ticket}/conn/{id}`: a connection's stream from the page.
-pub async fn conn(State(state): State<AppState>, Path((ticket, id)): Path<(String, String)>, ws: WebSocketUpgrade) -> Response {
+pub async fn conn(State(state): State<AppState>, headers: HeaderMap, Path((ticket, id)): Path<(String, String)>, ws: WebSocketUpgrade) -> Response {
+    if !crate::limits::same_origin(&headers) {
+        return crate::limits::cross_site();
+    }
     let Some(proxy) = state.proxies.by_ticket.lock().unwrap().get(&ticket).cloned() else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -231,6 +247,8 @@ pub async fn middleware(State(state): State<AppState>, req: Request, next: Next)
         return (StatusCode::NOT_FOUND, "nixontab: no such guest service (closed, or the tab is gone)\n").into_response();
     };
     let secure = req.headers().get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
+    let mut req = req;
+    strip_credentials(req.headers_mut());
     let mut resp = match forward(&proxy, req).await {
         Ok(r) => r,
         Err(e) => bad_gateway(&e),
@@ -239,6 +257,9 @@ pub async fn middleware(State(state): State<AppState>, req: Request, next: Next)
     let h = resp.headers_mut();
     h.insert("cross-origin-embedder-policy", HeaderValue::from_static("require-corp"));
     h.insert("cross-origin-resource-policy", HeaderValue::from_static("cross-origin"));
+    // The host name is the capability: never sent on to other sites.
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    host_only_cookies(h);
     // An app that refuses frames (X-Frame-Options, CSP frame-ancestors: IronClaw's
     // WebUI) may be framed by the user's own page, and only by it.
     let site = host.as_deref().and_then(|h| h.split_once('.')).map(|(_, rest)| format!("{}://{rest}", if secure { "https" } else { "http" }));
@@ -254,6 +275,34 @@ pub async fn middleware(State(state): State<AppState>, req: Request, next: Next)
         }
     }
     resp
+}
+
+/// What the browser adds for the site, not for a guest app: the reverse
+/// proxy's basic-auth credentials (Caddy) and proxy credentials. A guest app
+/// gets the requests' own cookies (its origin's), never these.
+fn strip_credentials(h: &mut HeaderMap) {
+    let basic = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).is_some_and(|v| v.len() >= 6 && v[..6].eq_ignore_ascii_case("basic "));
+    if basic {
+        h.remove(header::AUTHORIZATION);
+    }
+    h.remove(header::PROXY_AUTHORIZATION);
+}
+
+/// A guest app's cookies stay on its own host: a `Domain=` attribute would
+/// set them for the parent domain (the site, its neighbours: cookie tossing).
+fn host_only_cookies(h: &mut HeaderMap) {
+    let cookies: Vec<HeaderValue> = h.get_all(header::SET_COOKIE).iter().cloned().collect();
+    if cookies.is_empty() {
+        return;
+    }
+    h.remove(header::SET_COOKIE);
+    for v in cookies {
+        let Ok(s) = v.to_str() else { continue };
+        let kept: Vec<&str> = s.split(';').filter(|attr| !attr.trim_start().to_ascii_lowercase().starts_with("domain=")).collect();
+        if let Ok(v) = HeaderValue::from_str(&kept.join(";")) {
+            h.append(header::SET_COOKIE, v);
+        }
+    }
 }
 
 /// A CSP with its frame-ancestors (if any) set to the site's origin only.
@@ -310,5 +359,24 @@ mod tests {
         assert_eq!(frame_ancestors("default-src 'self'; frame-ancestors 'none'; base-uri 'self'", "https://mowgli.example"),
             "default-src 'self'; frame-ancestors https://mowgli.example; base-uri 'self'");
         assert_eq!(frame_ancestors("default-src 'self'", "https://x"), "default-src 'self'");
+    }
+
+    #[test]
+    fn credentials_and_cookies() {
+        let mut h = HeaderMap::new();
+        h.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic YmFsb286cHc="));
+        h.insert(header::PROXY_AUTHORIZATION, HeaderValue::from_static("Basic x"));
+        strip_credentials(&mut h);
+        assert!(h.is_empty());
+        h.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer app-token"));
+        strip_credentials(&mut h);
+        assert_eq!(h.get(header::AUTHORIZATION).unwrap(), "Bearer app-token");
+
+        let mut h = HeaderMap::new();
+        h.append(header::SET_COOKIE, HeaderValue::from_static("sid=1; Path=/; Domain=wagu.lu; HttpOnly"));
+        h.append(header::SET_COOKIE, HeaderValue::from_static("a=2; SameSite=Lax"));
+        host_only_cookies(&mut h);
+        let v: Vec<_> = h.get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap().to_owned()).collect();
+        assert_eq!(v, ["sid=1; Path=/; HttpOnly", "a=2; SameSite=Lax"]);
     }
 }

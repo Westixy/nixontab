@@ -127,7 +127,16 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Store {
     dir: PathBuf,
     server: x25519::Identity,
+    /// Held while a `user.json` is read, changed and written back, so two
+    /// requests at once do not lose one's change (a login's token, a key mode).
+    users: std::sync::Mutex<()>,
 }
+
+/// Secrets a user may keep, and a secret's size, at most.
+const MAX_SECRETS: usize = 256;
+const MAX_SECRET_BYTES: usize = 1024 * 1024;
+/// Browsers signed in at once (logins): past it, the oldest is signed out.
+const MAX_TOKENS: usize = 32;
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
@@ -142,7 +151,8 @@ fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("tmp");
+    // Its own temporary name: two writers at once never share (and corrupt) one.
+    let tmp = path.with_extension(format!("tmp.{}", random_hex::<8>()));
     let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
     f.write_all(data)?;
     f.sync_all()?;
@@ -198,7 +208,17 @@ impl Store {
             }
             Err(e) => return Err(e),
         };
-        Ok(Store { dir, server })
+        Ok(Store { dir, server, users: std::sync::Mutex::default() })
+    }
+
+    /// Lock the users' records and reload this one: what another request
+    /// changed since `user` was read is kept.
+    fn lock_user(&self, user: &mut User) -> std::sync::MutexGuard<'_, ()> {
+        let guard = self.users.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(fresh) = self.load_user(&user.id) {
+            *user = fresh;
+        }
+        guard
     }
 
     fn user_dir(&self, id: &str) -> PathBuf {
@@ -211,6 +231,8 @@ impl Store {
     }
 
     fn log(&self, user: &User, what: &str) {
+        // One line per event: a name or a "for" from the page never forges another.
+        let what: String = what.chars().map(|c| if c.is_control() { ' ' } else { c }).take(300).collect();
         tracing::info!(user = %user.id, "{what}");
         let line = format!("{} {what}\n", now());
         let _ = fs::OpenOptions::new()
@@ -287,6 +309,7 @@ impl Store {
         if !valid_id(id) {
             return Err(Error::NotFound);
         }
+        let _lock = self.users.lock().unwrap_or_else(|e| e.into_inner());
         let mut user = self.load_user(id).ok_or(Error::NotFound)?;
         let by = admin.username.clone().unwrap_or_else(|| admin.id.clone());
         let secret = random_hex::<32>();
@@ -321,6 +344,10 @@ impl Store {
             .hash_password(password.as_bytes())
             .map_err(|e| Error::Invalid(e.to_string()))?
             .to_string();
+        let _lock = self.lock_user(user);
+        if user.username.is_some() {
+            return Err(Error::Invalid("This account already has a name.".into()));
+        }
         // The name, taken atomically (create_new).
         let by_name = self.dir.join("by-name");
         fs::create_dir_all(&by_name)?;
@@ -348,8 +375,13 @@ impl Store {
         let stored = user.password_hash.clone().ok_or_else(denied)?;
         let parsed = PasswordHash::new(&stored).map_err(|_| denied())?;
         argon2::Argon2::default().verify_password(password.as_bytes(), &parsed).map_err(|_| denied())?;
+        let _lock = self.lock_user(&mut user);
         let secret = random_hex::<32>();
         user.tokens.push(sha256_hex(secret.as_bytes()));
+        if user.tokens.len() > MAX_TOKENS {
+            let extra = user.tokens.len() - MAX_TOKENS;
+            user.tokens.drain(..extra);
+        }
         self.save_user(&user)?;
         self.log(&user, "signed in (a new browser)");
         let token = format!("{}.{secret}", user.id);
@@ -360,6 +392,7 @@ impl Store {
     pub fn logout(&self, user: &mut User, token: &str) -> Result<()> {
         let Some((_, secret)) = token.split_once('.') else { return Ok(()) };
         let hash = sha256_hex(secret.as_bytes());
+        let _lock = self.lock_user(user);
         user.tokens.retain(|t| *t != hash);
         self.save_user(user)?;
         self.log(user, "signed out (a browser)");
@@ -474,9 +507,21 @@ impl Store {
         Ok(out)
     }
 
+    /// Room for one more secret at `path` (a new one counts against the quota).
+    fn check_quota(&self, user: &User, path: &Path, bytes: usize) -> Result<()> {
+        if bytes > MAX_SECRET_BYTES {
+            return Err(Error::Invalid(format!("A secret is {} KiB at most.", MAX_SECRET_BYTES / 1024)));
+        }
+        if !path.exists() && self.list(user)?.len() >= MAX_SECRETS {
+            return Err(Error::Invalid(format!("{MAX_SECRETS} secrets at most: delete one first.")));
+        }
+        Ok(())
+    }
+
     /// Store a value, encrypted here to the user's key (it is never written in clear).
     pub fn put_plain(&self, user: &User, name: &str, value: &[u8]) -> Result<()> {
         let path = self.secret_path(user, name)?;
+        self.check_quota(user, &path, value.len())?;
         let ct = age::encrypt(&Self::recipient(user)?, value).map_err(|e| Error::Invalid(e.to_string()))?;
         write_private(&path, &ct)?;
         self.log(user, &format!("put {name}"));
@@ -486,6 +531,7 @@ impl Store {
     /// Store a value the page encrypted itself (a binary age file).
     pub fn put_cipher(&self, user: &User, name: &str, ciphertext: &[u8]) -> Result<()> {
         let path = self.secret_path(user, name)?;
+        self.check_quota(user, &path, ciphertext.len())?;
         if !ciphertext.starts_with(b"age-encryption.org/v1\n") {
             return Err(Error::Invalid("not an age file".into()));
         }
@@ -528,6 +574,7 @@ impl Store {
 
     /// Hand the private key to the user (mode "server" → "user"): we forget it.
     pub fn export_key(&self, user: &mut User) -> Result<String> {
+        let _lock = self.lock_user(user);
         let key = self.identity(user)?;
         let text = key.to_string().expose_secret().to_owned();
         user.mode = Mode::User;
@@ -539,6 +586,7 @@ impl Store {
 
     /// Take the user's private key back (mode "user" → "server").
     pub fn import_key(&self, user: &mut User, key: &str) -> Result<()> {
+        let _lock = self.lock_user(user);
         if user.mode != Mode::User {
             return Err(Error::WrongMode(user.mode));
         }
@@ -559,6 +607,7 @@ impl Store {
     /// encrypted again to it, and we forget the old key.
     pub fn rotate_to(&self, user: &mut User, recipient: &str) -> Result<()> {
         let new = x25519::Recipient::from_str(recipient.trim()).map_err(|e| Error::Invalid(e.to_string()))?;
+        let _lock = self.lock_user(user);
         let old = self.identity(user)?;
         for info in self.list(user)? {
             let path = self.secret_path(user, &info.name)?;

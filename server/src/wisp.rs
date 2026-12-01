@@ -48,8 +48,12 @@ const BLOCKED: u8 = 0x48;
 const THROTTLED: u8 = 0x49;
 
 /// Packets the client may send per stream before waiting for a CONTINUE.
+/// A client that sends more (ignores flow control) has the stream closed.
 const BUFFER: u32 = 128;
 const MAX_STREAMS: usize = 128;
+/// Frames waiting for the WebSocket: past this, the remotes wait (backpressure
+/// on a client that does not read), instead of the server's memory growing.
+const OUT_QUEUE: usize = 256;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn frame(kind: u8, stream: u32, payload: &[u8]) -> Message {
@@ -66,7 +70,7 @@ fn close(stream: u32, reason: u8) -> Message {
 
 pub async fn serve(socket: WebSocket, session: Session) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
+    let (out_tx, mut out_rx) = mpsc::channel::<Message>(OUT_QUEUE);
 
     // Single writer to the WebSocket.
     let writer = tokio::spawn(async move {
@@ -77,8 +81,8 @@ pub async fn serve(socket: WebSocket, session: Session) {
         }
     });
 
-    let _ = out_tx.send(frame(CONTINUE, 0, &BUFFER.to_le_bytes()));
-    let mut streams: HashMap<u32, mpsc::UnboundedSender<Bytes>> = HashMap::new();
+    let _ = out_tx.send(frame(CONTINUE, 0, &BUFFER.to_le_bytes())).await;
+    let mut streams: HashMap<u32, mpsc::Sender<Bytes>> = HashMap::new();
 
     while let Some(Ok(msg)) = ws_rx.next().await {
         let Message::Binary(buf) = msg else { continue };
@@ -91,23 +95,31 @@ pub async fn serve(socket: WebSocket, session: Session) {
         match kind {
             CONNECT => {
                 if streams.len() >= MAX_STREAMS {
-                    let _ = out_tx.send(close(stream, THROTTLED));
+                    let _ = out_tx.send(close(stream, THROTTLED)).await;
                     continue;
                 }
                 if payload.len() < 3 || payload[0] != TCP {
-                    let _ = out_tx.send(close(stream, INVALID)); // UDP: DNS goes over DoH
+                    let _ = out_tx.send(close(stream, INVALID)).await; // UDP: DNS goes over DoH
                     continue;
                 }
                 let port = u16::from_le_bytes([payload[1], payload[2]]);
                 let host = String::from_utf8_lossy(&payload[3..]).into_owned();
-                let (data_tx, data_rx) = mpsc::unbounded_channel();
+                let (data_tx, data_rx) = mpsc::channel(2 * BUFFER as usize);
                 streams.insert(stream, data_tx);
                 tokio::spawn(run_stream(stream, host, port, data_rx, out_tx.clone(), session.clone()));
             }
             DATA => {
                 if let Some(tx) = streams.get(&stream) {
-                    if tx.send(payload).is_err() {
-                        streams.remove(&stream);
+                    match tx.try_send(payload) {
+                        Ok(()) => {}
+                        Err(mpsc::error::TrySendError::Full(_)) => {
+                            // Past its window: the client ignores flow control.
+                            streams.remove(&stream);
+                            let _ = out_tx.send(close(stream, THROTTLED)).await;
+                        }
+                        Err(mpsc::error::TrySendError::Closed(_)) => {
+                            streams.remove(&stream);
+                        }
                     }
                 }
             }
@@ -127,8 +139,8 @@ async fn run_stream(
     stream: u32,
     host: String,
     port: u16,
-    data_rx: mpsc::UnboundedReceiver<Bytes>,
-    out: mpsc::UnboundedSender<Message>,
+    data_rx: mpsc::Receiver<Bytes>,
+    out: mpsc::Sender<Message>,
     session: Session,
 ) {
     // llm.internal: served here, over an in-memory pipe, never a socket.
@@ -140,7 +152,7 @@ async fn run_stream(
                 pump(stream, ours, data_rx, out).await;
             }
             _ => {
-                let _ = out.send(close(stream, BLOCKED));
+                let _ = out.send(close(stream, BLOCKED)).await;
             }
         }
         return;
@@ -148,35 +160,35 @@ async fn run_stream(
     let egress = &session.egress;
     if !egress.port_allowed(port) {
         tracing::info!(stream, %host, port, "wisp: blocked port");
-        let _ = out.send(close(stream, BLOCKED));
+        let _ = out.send(close(stream, BLOCKED)).await;
         return;
     }
     // Resolve, then check every address: a public name may point inside.
     let addrs: Vec<_> = match tokio::net::lookup_host((host.as_str(), port)).await {
         Ok(a) => a.collect(),
         Err(_) => {
-            let _ = out.send(close(stream, UNREACHABLE));
+            let _ = out.send(close(stream, UNREACHABLE)).await;
             return;
         }
     };
     let allowed: Vec<_> = addrs.into_iter().filter(|a| egress.addr_allowed(a.ip())).collect();
     if allowed.is_empty() {
         tracing::info!(stream, %host, port, "wisp: blocked destination");
-        let _ = out.send(close(stream, BLOCKED));
+        let _ = out.send(close(stream, BLOCKED)).await;
         return;
     }
     let tcp = match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&allowed[..])).await {
         Ok(Ok(s)) => s,
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
-            let _ = out.send(close(stream, REFUSED));
+            let _ = out.send(close(stream, REFUSED)).await;
             return;
         }
         Ok(Err(_)) => {
-            let _ = out.send(close(stream, UNREACHABLE));
+            let _ = out.send(close(stream, UNREACHABLE)).await;
             return;
         }
         Err(_) => {
-            let _ = out.send(close(stream, TIMEOUT));
+            let _ = out.send(close(stream, TIMEOUT)).await;
             return;
         }
     };
@@ -186,7 +198,7 @@ async fn run_stream(
 }
 
 /// Relay a connected stream and the client's WISP stream, both ways.
-async fn pump<S>(stream: u32, io: S, mut data_rx: mpsc::UnboundedReceiver<Bytes>, out: mpsc::UnboundedSender<Message>)
+async fn pump<S>(stream: u32, io: S, mut data_rx: mpsc::Receiver<Bytes>, out: mpsc::Sender<Message>)
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -200,7 +212,7 @@ where
             match rd.read(&mut buf).await {
                 Ok(0) => return VOLUNTARY,
                 Ok(n) => {
-                    if out_rd.send(frame(DATA, stream, &buf[..n])).is_err() {
+                    if out_rd.send(frame(DATA, stream, &buf[..n])).await.is_err() {
                         return VOLUNTARY;
                     }
                 }
@@ -217,13 +229,13 @@ where
                 Some(bytes) => {
                     if wr.write_all(&bytes).await.is_err() {
                         reader.abort();
-                        let _ = out.send(close(stream, NETWORK_ERROR));
+                        let _ = out.send(close(stream, NETWORK_ERROR)).await;
                         return;
                     }
                     since_continue += 1;
                     if since_continue >= BUFFER / 2 {
                         since_continue = 0;
-                        let _ = out.send(frame(CONTINUE, stream, &BUFFER.to_le_bytes()));
+                        let _ = out.send(frame(CONTINUE, stream, &BUFFER.to_le_bytes())).await;
                     }
                 }
                 None => {
@@ -236,7 +248,7 @@ where
             done = &mut reader => {
                 // The remote closed (or failed): tell the client.
                 let _ = wr.shutdown().await;
-                let _ = out.send(close(stream, done.unwrap_or(NETWORK_ERROR)));
+                let _ = out.send(close(stream, done.unwrap_or(NETWORK_ERROR))).await;
                 return;
             }
         }

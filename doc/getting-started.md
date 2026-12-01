@@ -100,6 +100,7 @@ Against the real server binary (`server/target/debug/nixontabd` or
 ```bash
 node --experimental-strip-types tests/modules-api.mjs <nixontabd>
 node --experimental-strip-types tests/port-proxy.mjs <nixontabd>
+node tests/server-hardening.mjs <nixontabd>
 ```
 
 In Chromium with the VM (slow: each boots the guest). They need
@@ -136,9 +137,12 @@ A test deployment runs on a VPS (described generically; details in
    `--site`, `--state` (keep it across deploys: it holds the users and the
    server's age key) and `--admin`; create the admin once with
    `--create-user`.
-4. Put a reverse proxy (Caddy) in front for TLS **and basic auth**: without
-   it, `/wisp/` is an open TCP relay. The port proxy also needs a wildcard
-   DNS name and certificate (`p<port>-<token>.<host>`).
+   Use `deploy/nixontab.service` (a dedicated user, hardened) with
+   `--behind-proxy`.
+4. Put a reverse proxy (Caddy) in front for TLS **and basic auth**: `/wisp/`
+   needs a grant, but anyone can make an anonymous user and get one. The
+   port proxy also needs a wildcard DNS name and certificate
+   (`p<port>-<token>.<host>`), on a domain not shared with other apps.
 5. Swap the new site and binary in place, restart, check it answers.
 
 ## Repository layout

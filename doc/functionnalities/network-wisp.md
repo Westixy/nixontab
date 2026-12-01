@@ -7,12 +7,12 @@
 <!-- index -->
 - L19: TL;DR
 - L26: Technical documentation
-- L41: Dependencies
-- L45: Known problems
-- L50: TODO
-- L54: Tests
-  - L56: Covered
-  - L62: Not covered
+- L54: Dependencies
+- L58: Known problems
+- L67: TODO
+- L72: Tests
+  - L74: Covered
+  - L83: Not covered
 
 <!-- /index -->
 
@@ -33,8 +33,21 @@ link-local and metadata addresses and port 25. One reserved address,
 - Per stream: `run_stream` checks the port and every resolved address
   against the egress policy, connects (10 s timeout), then `pump` relays both
   ways. `llm.internal` streams go to `llm::serve` over a tokio duplex.
-- `?grant=`: the session's LLM grant (POST /api/llm/grant), looked up at
-  upgrade; without one, `llm.internal` is blocked.
+- `?grant=` is **required**: the session's grant (`POST /api/llm/grant`,
+  authenticated), looked up at upgrade. Without a valid one: 401, no relay.
+  It names the user (at most `WISP_PER_USER` = 4 connections each, 429
+  past it, `limits.rs`) and opens `llm.internal`.
+- `Origin`: a WebSocket from another site's page is refused (403); clients
+  without an `Origin` (not a browser) pass (`limits::same_origin`).
+- Egress denies, besides private, loopback, link-local, multicast and
+  documentation ranges: the IPv6 prefixes that carry an IPv4 address
+  (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, Teredo `2001::/32`,
+  IPv4-compatible `::/96`), **the host's own outgoing addresses** (found at
+  start, `policy::own_addresses`, logged) and `--wisp-deny <cidr>`.
+- Memory is bounded: frames to the page wait in a 256-frame queue (a page
+  that does not read slows its remotes down); a stream's data in a queue of
+  twice its window: a client past its window (ignoring CONTINUE) has the
+  stream closed (THROTTLED).
 - `--wisp-allow-private` (dev only) lifts the private-address rule.
 - Unchanged from the v86 days: unkernel's wisp client speaks the same v1.
 
@@ -45,17 +58,25 @@ link-local and metadata addresses and port 25. One reserved address,
 ## Known problems
 
 - No IPv6, no UDP (DNS goes over unkernel's resolver), no inbound connections.
-- No per-user quota or rate limit on egress.
+- No byte quota or rate limit on egress (only connections per user and
+  streams per connection); no idle timeout on streams.
+- Behind 1:1 NAT the host's public address is not on an interface: give it
+  with `--wisp-deny`.
+- Grants last 24 h and travel in the WebSocket's URL (reverse-proxy logs).
 
 ## TODO
 
-- Per-user egress policy and accounting.
+- Per-user egress policy and accounting (bytes, rate).
+- Idle timeout on streams.
 
 ## Tests
 
 ### Covered
 
-- `cargo test`: the egress policy denies internal destinations.
+- `cargo test`: the egress policy denies internal destinations (IPv6
+  transition prefixes, `--wisp-deny`); `same_origin`; the per-user cap.
+- `tests/server-hardening.mjs`: no grant or a bad one → 401, another site's
+  `Origin` → 403, a fifth connection → 429, CONNECT to loopback → CLOSE 0x48.
 - `tests/boot.mjs` with `WISP=`: DHCP, HTTPS, Nix substitution through nixontabd.
 - `tests/ui-smoke.mjs`: `curl github.com` from the page's VM.
 

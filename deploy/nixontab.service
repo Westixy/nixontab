@@ -1,0 +1,73 @@
+# nixontabd as a hardened systemd service (doc/functionnalities/build-and-deploy.md).
+#
+# A dedicated system user that owns only its state; the site and the binary
+# are read-only to it. Behind a reverse proxy on the same host (Caddy): TLS,
+# basic auth while the server has no other gate for new users.
+#
+#   sudo useradd --system --home-dir /var/lib/nixontab --shell /usr/sbin/nologin nixontab
+#   sudo install -d -o root -g root /opt/nixontab/bin /opt/nixontab/site
+#   sudo install -m 0755 nixontabd /opt/nixontab/bin/
+#   sudo rsync -aL --delete <site>/ /opt/nixontab/site/
+#   # moving an existing state: sudo cp -a <old state>/. /var/lib/nixontab/ && sudo chown -R nixontab: /var/lib/nixontab
+#   sudo cp deploy/nixontab.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now nixontab
+#
+# Then (once): sudo -u nixontab NIXONTAB_PASSWORD=… /opt/nixontab/bin/nixontabd \
+#   --state /var/lib/nixontab --create-user <admin>
+
+[Unit]
+Description=nixontabd (Mowgli): site, WISP relay, vault
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nixontab
+Group=nixontab
+StateDirectory=nixontab
+StateDirectoryMode=0700
+ExecStart=/opt/nixontab/bin/nixontabd \
+  --site /opt/nixontab/site \
+  --listen 127.0.0.1:8090 \
+  --state /var/lib/nixontab \
+  --behind-proxy \
+  --admin admin
+# The host's public address when it is not on an interface (1:1 NAT), and
+# neighbours the VM must not reach:
+# Environment=NIXONTAB_WISP_DENY=203.0.113.7/32
+Restart=on-failure
+RestartSec=2
+
+# Hardening: the service sees its state read-write, the rest read-only or not at all.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+# Resource caps: one misbehaving client must not take the host down.
+MemoryMax=1G
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

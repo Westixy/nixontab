@@ -28,7 +28,8 @@
 //! - `POST   /api/proxy`              a web server in the VM on its own origin (proxy.rs)
 
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
+use std::net::SocketAddr;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -140,24 +141,67 @@ struct Credentials {
     password: String,
 }
 
+/// The token's user, unless an admin is acting as them: what changes the
+/// user's key or account is theirs alone.
+fn owner(state: &AppState, headers: &HeaderMap) -> Result<User, Response> {
+    let (user, by) = bearer(headers)
+        .and_then(|t| state.store.auth_as(t))
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no or bad token: POST /api/session" }))).into_response())?;
+    match by {
+        None => Ok(user),
+        Some(_) => Err((StatusCode::FORBIDDEN, Json(json!({ "error": "not while acting as this user" }))).into_response()),
+    }
+}
+
+/// Argon2 (and the file I/O around it) off the async runtime, a few at once.
+async fn blocking<T: Send + 'static>(state: &AppState, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
+    let _permit = state.limits.argon2.acquire().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?;
+    tokio::task::spawn_blocking(f).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 async fn register(State(state): State<AppState>, headers: HeaderMap, Json(c): Json<Credentials>) -> Response {
-    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let mut user = match owner(&state, &headers) { Ok(u) => u, Err(r) => return r };
     // Admin names are made on the server (--create-user), never claimed from the web.
     if state.admins.iter().any(|a| a.eq_ignore_ascii_case(c.username.trim())) {
         return (StatusCode::FORBIDDEN, Json(json!({ "error": "This username is reserved." }))).into_response();
     }
-    match state.store.register(&mut user, c.username.trim(), &c.password) {
-        Ok(()) => user_json(&user, None).into_response(),
-        Err(e) => e.into_response(),
+    let store = state.store.clone();
+    let r = blocking(&state, move || {
+        let r = store.register(&mut user, c.username.trim(), &c.password);
+        (user, r)
+    })
+    .await;
+    match r {
+        Ok((user, Ok(()))) => user_json(&user, None).into_response(),
+        Ok((_, Err(e))) => e.into_response(),
+        Err(r) => r,
     }
 }
 
-async fn login(State(state): State<AppState>, Json(c): Json<Credentials>) -> Response {
-    // A little friction against guessing (and no oracle: one message for both).
+async fn login(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(c): Json<Credentials>,
+) -> Response {
+    // A little friction against guessing (and no oracle: one message for both),
+    // and a cap on tries, by address and by name.
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    match state.store.login(c.username.trim(), &c.password) {
-        Ok((user, token)) => user_json(&user, Some(&token)).into_response(),
-        Err(e) => e.into_response(),
+    let ip = format!("ip:{}", state.limits.client_ip(peer, &headers));
+    let name = format!("name:{}", c.username.trim().to_ascii_lowercase());
+    if !state.limits.login.hit(&ip) | !state.limits.login.hit(&name) {
+        tracing::warn!(%ip, "login: too many tries");
+        return crate::limits::too_many("sign-in attempts");
+    }
+    let store = state.store.clone();
+    let r = blocking(&state, move || store.login(c.username.trim(), &c.password)).await;
+    match r {
+        Ok(Ok((user, token))) => {
+            state.limits.login.reset(&name);
+            user_json(&user, Some(&token)).into_response()
+        }
+        Ok(Err(e)) => e.into_response(),
+        Err(r) => r,
     }
 }
 
@@ -276,12 +320,18 @@ async fn put_modules_v2(State(state): State<AppState>, headers: HeaderMap, Json(
     }
 }
 
-async fn session(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn session(State(state): State<AppState>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
     if let Some((user, by)) = bearer(&headers).and_then(|t| state.store.auth_as(t)) {
         let mut v = user_json(&user, None).0;
         v["admin"] = json!(by.is_none() && user.username.as_ref().is_some_and(|n| state.admins.contains(n)));
         v["impersonatedBy"] = json!(by);
         return Json(v).into_response();
+    }
+    // A new anonymous user: a key pair and a directory each, so not without bound.
+    let ip = state.limits.client_ip(peer, &headers).to_string();
+    if !state.limits.new_users.hit(&ip) {
+        tracing::warn!(%ip, "session: too many new users");
+        return crate::limits::too_many("new sessions from this address");
     }
     match state.store.create_user() {
         Ok((user, token)) => (StatusCode::CREATED, user_json(&user, Some(&token))).into_response(),
@@ -369,7 +419,7 @@ async fn unwrap(State(state): State<AppState>, headers: HeaderMap, Json(req): Js
 }
 
 async fn export_key(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let mut user = match owner(&state, &headers) { Ok(u) => u, Err(r) => return r };
     match state.store.export_key(&mut user) {
         Ok(key) => ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "key": key, "mode": user.mode }))).into_response(),
         Err(e) => e.into_response(),
@@ -377,7 +427,7 @@ async fn export_key(State(state): State<AppState>, headers: HeaderMap) -> Respon
 }
 
 async fn import_key(State(state): State<AppState>, headers: HeaderMap, body: String) -> Response {
-    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let mut user = match owner(&state, &headers) { Ok(u) => u, Err(r) => return r };
     match state.store.import_key(&mut user, &body) {
         Ok(()) => user_json(&user, None).into_response(),
         Err(e) => e.into_response(),
@@ -390,7 +440,7 @@ struct RotateRequest {
 }
 
 async fn rotate_key(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<RotateRequest>) -> Response {
-    let mut user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let mut user = match owner(&state, &headers) { Ok(u) => u, Err(r) => return r };
     match state.store.rotate_to(&mut user, &req.recipient) {
         Ok(()) => user_json(&user, None).into_response(),
         Err(e) => e.into_response(),

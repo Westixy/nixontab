@@ -68,6 +68,39 @@ async, pas de quotas ni de rate-limit login, création illimitée d'anonymes.
 Ensuite : la feuille de route de [todos.md](todos.md) (renommage Mowgli + migration, CI, sauvegarde
 de la clé serveur, Baloo sur IronClaw, Courrier brouillons/réponses, Sites, Compta/Dolibarr).
 
+## Suivi des correctifs serveur (branche `audit/server-hardening`)
+
+Côté VM et assistant (C-H1…C-L*) : volontairement non traité dans ce lot.
+
+| # | État | Correctif |
+|---|---|---|
+| F-01 | ✅ corrigé | `/wisp/` exige un grant (obtenu avec le jeton utilisateur) ; 4 connexions par utilisateur |
+| F-02 | ✅ corrigé | `Origin` vérifié sur tous les WebSockets (`/wisp/`, proxy control/conn) |
+| F-03 | ✅ corrigé | IP sortantes de l'hôte détectées au démarrage + `--wisp-deny` ; NAT64, 6to4, Teredo, `::/96`, TEST-NETs |
+| F-04 | 🟡 partiel | `Domain=` retiré des `Set-Cookie` invités ; reste à servir le site sur un domaine dédié (déploiement) |
+| F-05 | ✅ corrigé | files WISP bornées, stream fermé si le client ignore le contrôle de flux |
+| F-06 | ✅ corrigé | grants purgés à l'insertion, 8 par utilisateur, clés ≤ 1 KiB |
+| F-07 | ✅ corrigé | Argon2 en `spawn_blocking`, 2 simultanés ; login limité (10 / 10 min par IP et par nom) |
+| F-08 | ✅ corrigé | 30 nouveaux anonymes / h / IP ; 256 secrets de 1 MiB max par utilisateur |
+| F-09 | 🟡 partiel | 32 navigateurs max par compte ; expiration des jetons et changement de mot de passe : à faire |
+| F-10 | ✅ corrigé | `/llm-relay/` ne transmet plus l'`Authorization: Basic` ni `X-Forwarded-*` |
+| F-11 | ✅ corrigé | réponses du relais en `CSP: sandbox` + `nosniff` |
+| F-12 | ✅ corrigé | proxy invité : `Authorization: Basic` et `Proxy-Authorization` retirés |
+| F-13 | 🟡 prêt | unité durcie `deploy/nixontab.service` (utilisateur dédié) ; **pas encore déployée** sur le VPS |
+| F-14 | ✅ corrigé | verrou sur les mises à jour de `user.json`, fichiers temporaires uniques |
+| F-15 | 🟡 partiel | limitation du login ; l'énumération via « nom déjà pris » à l'inscription reste |
+| F-16 | ⏳ ouvert | grant toujours dans l'URL (24 h) |
+| F-17 | ✅ corrigé | proxy supprimé si sa ligne de contrôle ne se connecte pas en 60 s |
+| F-18 | ✅ corrigé | caractères de contrôle neutralisés dans `access.log` |
+| F-19 | ✅ corrigé | le relais logue l'hôte et le chemin, pas la query |
+| F-20 | 🟡 partiel | timeouts de connexion (10 s) et de lecture (300 s) ; pas d'idle timeout WISP |
+| F-21 | ✅ corrigé | un jeton d'impersonation ne peut ni s'inscrire ni exporter/importer/tourner la clé |
+| F-22 | ⏳ ouvert | scope GitHub `repo` (lié au côté VM : à traiter avec C-H1) |
+| F-23…F-27 | ⏳ ouvert / info | `nosniff` + `Referrer-Policy` ajoutés (F-25 partiel, pas de CSP site) ; le reste inchangé |
+
+Tests : `cargo test` 20/20, `tests/port-proxy.mjs`, `tests/modules-api.mjs`, nouveau
+`tests/server-hardening.mjs` — tous OK.
+
 ## Ce que l'audit n'a pas couvert
 
 - Tests Chromium (9), `ui-courrier`, `agent-live`/`agent-node` (clé réelle), `session.mjs` (`image-next`), `nix build .#site` complet.

@@ -12,6 +12,7 @@
 mod api;
 mod catalog;
 mod github;
+mod limits;
 mod llm;
 mod policy;
 mod proxy;
@@ -52,6 +53,17 @@ struct Args {
     #[arg(long, env = "NIXONTAB_WISP_ALLOW_PRIVATE")]
     wisp_allow_private: bool,
 
+    /// More destinations the VM may not reach (CIDR; repeat, or comma separated):
+    /// the host's public address when it is not on an interface (1:1 NAT),
+    /// neighbours' addresses. The host's own outgoing addresses are always denied.
+    #[arg(long = "wisp-deny", env = "NIXONTAB_WISP_DENY", value_delimiter = ',')]
+    wisp_deny: Vec<ipnet::IpNet>,
+
+    /// Behind a reverse proxy on this host (Caddy): the client's address is the
+    /// last hop of X-Forwarded-For, for the rate limits.
+    #[arg(long, env = "NIXONTAB_BEHIND_PROXY")]
+    behind_proxy: bool,
+
     /// Accounts (usernames) that are admins: they can list users and act as them.
     /// These names are reserved: nobody can register them from the web;
     /// create them here with --create-user.
@@ -85,6 +97,7 @@ pub struct AppState {
     pub github_client_id: Option<String>,
     pub admins: Arc<Vec<String>>,
     pub http: reqwest::Client,
+    pub limits: Arc<limits::Limits>,
 }
 
 #[tokio::main]
@@ -99,8 +112,11 @@ async fn main() {
     }
     let site = args.site.clone().expect("--site");
 
+    let mut deny = policy::own_addresses();
+    deny.extend(args.wisp_deny.iter().copied());
+    tracing::info!("wisp: denied besides private ranges: {}", deny.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "));
     let state = AppState {
-        egress: Arc::new(policy::Egress { allow_private: args.wisp_allow_private }),
+        egress: Arc::new(policy::Egress { allow_private: args.wisp_allow_private, deny }),
         relay: Arc::new(relay::Relay::new(args.relay_hosts.clone())),
         grants: Arc::default(),
         github: Arc::default(),
@@ -117,8 +133,14 @@ async fn main() {
         },
         github_client_id: args.github_client_id.clone(),
         admins: Arc::new(args.admins.clone()),
-        http: reqwest::Client::builder().build().expect("http client"),
+        // No overall timeout: LLM answers stream for minutes. A stalled upstream is cut by read_timeout.
+        http: reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(300))
+            .build()
+            .expect("http client"),
         store: Arc::new(secrets::Store::open(&args.state).unwrap_or_else(|e| panic!("state {}: {e}", args.state.display()))),
+        limits: Arc::new(limits::Limits::new(args.behind_proxy)),
     };
 
     let app = api::router()
@@ -139,6 +161,14 @@ async fn main() {
             HeaderName::from_static("cross-origin-embedder-policy"),
             HeaderValue::from_static("require-corp"),
         ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("referrer-policy"),
+            HeaderValue::from_static("same-origin"),
+        ))
         // Outermost: requests for a guest's web server (p<port>-<token>.<host>) skip the site.
         .layer(axum::middleware::from_fn_with_state(state, proxy::middleware));
 
@@ -153,21 +183,37 @@ async fn main() {
     if args.wisp_allow_private {
         tracing::warn!("wisp: private addresses allowed (dev only)");
     }
-    axum::serve(listener, app)
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
         .await
         .expect("serve");
 }
 
-/// The page's WISP connection; `?grant=` (POST /api/llm/grant) opens llm.internal to it.
+/// The page's WISP connection. It needs a grant (`?grant=`, from the
+/// authenticated `POST /api/llm/grant`): it names the user (a few connections
+/// each) and opens llm.internal. Without one, no relay: it would be an open
+/// TCP proxy for anyone who reaches the server.
 async fn wisp_upgrade(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Query(query): Query<std::collections::HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let llm = query.get("grant").and_then(|g| state.grants.get(g)).map(|g| (g, state.http.clone()));
-    let session = wisp::Session { egress: state.egress.clone(), llm };
-    ws.on_upgrade(move |socket| wisp::serve(socket, session))
+    use axum::response::IntoResponse;
+    if !limits::same_origin(&headers) {
+        return limits::cross_site();
+    }
+    let Some(grant) = query.get("grant").and_then(|g| state.grants.get(g)) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, "wisp: a grant is needed (POST /api/llm/grant)\n").into_response();
+    };
+    let Some(guard) = state.limits.wisp_open(grant.user_id()) else {
+        return limits::too_many("network connections (close another tab)");
+    };
+    let session = wisp::Session { egress: state.egress.clone(), llm: Some((grant, state.http.clone())) };
+    ws.on_upgrade(move |socket| async move {
+        wisp::serve(socket, session).await;
+        drop(guard);
+    })
 }
 
 /// `--create-user`: an account made on the server (an admin), not from the web.

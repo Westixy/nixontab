@@ -2,8 +2,9 @@
 // the system: systemd up, exec as root, a pty with resize, network, Nix
 // fetching from cache.nixos.org.
 // usage: bun tests/boot.mjs <site-dir> [cpus]
-//   env: WISP=ws://127.0.0.1:8080/wisp/  network through a running nixontabd
-//                                        (as in the browser) instead of host sockets
+//   env: WISP=ws://127.0.0.1:8080/wisp/?grant=<g>  network through a running nixontabd
+//        (as in the browser) instead of host sockets; the grant: POST /api/session,
+//        then POST /api/llm/grant with its token (nixontabd refuses /wisp/ without one)
 const [site = "result", cpus = "4"] = process.argv.slice(2);
 const { createKernel } = await import(`${await realpath(`${site}/vendor/unkernel`)}/dist/node.mjs`);
 

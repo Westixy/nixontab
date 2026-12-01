@@ -5,19 +5,20 @@
 
 ## Index
 <!-- index -->
-- L24: TL;DR
-- L33: Technical documentation
-  - L35: Command line
-  - L50: Routes
-  - L73: The state directory
-  - L93: The LLM relay
-  - L103: Logging
-- L109: Dependencies
-- L115: Known problems
-- L127: TODO
-- L133: Tests
-  - L135: Covered
-  - L150: Not covered
+- L25: TL;DR
+- L34: Technical documentation
+  - L36: Command line
+  - L53: Routes
+  - L76: The state directory
+  - L96: The LLM relay
+  - L106: Logging
+- L112: Dependencies
+- L118: Known problems
+  - L128: Abuse limits (`limits.rs`)
+- L153: TODO
+- L159: Tests
+  - L161: Covered
+  - L176: Not covered
 
 <!-- /index -->
 
@@ -40,6 +41,8 @@ LLM endpoints without CORS. `nix run .` starts it on the built site.
 | `--listen <addr>` | `NIXONTAB_LISTEN` | `127.0.0.1:8080` | where to listen (`nix run .` uses `127.0.0.1:${PORT:-8080}`) |
 | `--relay-host <host>` (repeat) | `NIXONTAB_RELAY_HOSTS` (comma separated) | none (relay off) | hosts `/llm-relay/` may reach |
 | `--wisp-allow-private` | `NIXONTAB_WISP_ALLOW_PRIVATE` | off | let the VM reach private, loopback, link-local addresses (dev and tests only) |
+| `--wisp-deny <cidr>` (repeat) | `NIXONTAB_WISP_DENY` (comma separated) | none | more destinations the VM may not reach; the host's own outgoing addresses are always denied |
+| `--behind-proxy` | `NIXONTAB_BEHIND_PROXY` | off | the client's address is the last hop of `X-Forwarded-For` (a reverse proxy on this host), for the rate limits |
 | `--admin <name>` (repeat) | `NIXONTAB_ADMINS` | none | usernames that are admins; these names cannot be registered from the web |
 | `--github-client-id <id>` | `NIXONTAB_GITHUB_CLIENT_ID` | none | an OAuth App's client id: enables "Connect GitHub" (github.md) |
 | `--create-user <name>` | password: `NIXONTAB_PASSWORD`, else stdin's first line | — | create an account (the way to make an admin), then exit |
@@ -52,8 +55,8 @@ Log level: `RUST_LOG` (default `nixontabd=info`).
 | Route | Where | What |
 |---|---|---|
 | `/` (fallback) | `ServeDir` | the site, `index.html` on directories, Range requests (the guest image is read lazily) |
-| every response | `SetResponseHeaderLayer` | `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp` (shared memory: several CPUs) |
-| `GET /wisp/` (`?grant=`) | wisp.rs | the VM's TCP over a WebSocket; a valid grant opens `llm.internal` (network-wisp.md, llm-endpoint.md) |
+| every response | `SetResponseHeaderLayer` | `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp` (shared memory: several CPUs); `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` |
+| `GET /wisp/?grant=` | wisp.rs | the VM's TCP over a WebSocket; **needs** a valid grant (401), same-site `Origin` (403), 4 per user (429) (network-wisp.md, llm-endpoint.md) |
 | `ANY /llm-relay/{host}/{*path}` | relay.rs | below |
 | `/api/session`, `/api/secrets…`, `/api/reveal/…`, `/api/unwrap`, `/api/key/{export,import,rotate}` | api.rs | the user and the vault (accounts.md, vault.md) |
 | `/api/account/{register,login,logout}` | api.rs | accounts.md |
@@ -114,10 +117,33 @@ WISP warning), each relayed call (method, URL), each user event; per user,
 
 ## Known problems
 
-- No TLS, no rate limiting, no authentication of `/wisp/` itself: exposed on
-  the internet, the WISP relay is a TCP proxy for anyone (egress policy
-  aside). The deployment puts it behind a reverse proxy with basic auth
+- No TLS (the reverse proxy's job). Anyone who reaches the server can still
+  make anonymous users (30 per address per hour) and, with one, a grant: the
+  WISP relay is then theirs, within its limits. Until sign-up is gated
+  (invitations, an admin's approval), keep the reverse proxy's basic auth
   (getting-started.md).
+- Tokens never expire, and the first browser's (anonymous) token cannot be
+  revoked; no password change.
+
+### Abuse limits (`limits.rs`)
+
+| What | Limit |
+|---|---|
+| `/wisp/` | a grant; same-site `Origin`; 4 connections per user; 128 streams each; bounded queues |
+| WebSockets of the port proxy | same-site `Origin`; a proxy whose control line never connects goes after 60 s |
+| `POST /api/account/login` | 10 tries per 10 min, by address and by username (429); Argon2 off the async runtime, 2 at once |
+| `POST /api/session` (new anonymous user) | 30 per address per hour |
+| grants | purged on insert; 8 live per user (oldest dropped); keys ≤ 1 KiB |
+| secrets | 256 per user, 1 MiB each |
+| logins | 32 browsers per user (oldest signed out) |
+| `user.json` | read-modify-write under a lock, unique temporary files |
+| impersonation tokens | cannot register, export, import or rotate the user's key |
+| outbound HTTP | 10 s to connect, 300 s between reads |
+| `/llm-relay/` | drops basic-auth `Authorization`, `X-Forwarded-*`, `Forwarded`; answers are sandboxed (CSP `sandbox`, `nosniff`); logs host and path only |
+| port proxy | drops basic-auth `Authorization` and `Proxy-Authorization`; strips `Domain=` from `Set-Cookie`; `Referrer-Policy: no-referrer` |
+
+Covered by `cargo test` (limits, policy, relay, proxy) and
+`tests/server-hardening.mjs`.
 - `--state` defaults to a relative path: started from another directory, it
   makes a new, empty state.
 - One process, one disk: no replication; the users' files are the database.

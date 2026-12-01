@@ -76,11 +76,37 @@ pub struct Grants {
     map: Mutex<HashMap<String, Arc<Grant>>>,
 }
 
+/// Live grants a user may hold (one per tab and boot): past it, the oldest goes.
+const GRANTS_PER_USER: usize = 8;
+/// An API key's length, at most (the page sends them, key held by the user).
+const MAX_KEY: usize = 1024;
+
+impl Grant {
+    /// The user this grant (and the WISP connection that carries it) belongs to.
+    pub fn user_id(&self) -> &str {
+        &self.user.id
+    }
+}
+
 impl Grants {
     pub fn get(&self, id: &str) -> Option<Arc<Grant>> {
         let mut map = self.map.lock().unwrap();
         map.retain(|_, g| g.created.elapsed() < GRANT_TTL);
         map.get(id).cloned()
+    }
+
+    fn insert(&self, id: String, grant: Grant) {
+        let mut map = self.map.lock().unwrap();
+        map.retain(|_, g| g.created.elapsed() < GRANT_TTL);
+        let mut mine: Vec<(String, Instant)> =
+            map.iter().filter(|(_, g)| g.user.id == grant.user.id).map(|(k, g)| (k.clone(), g.created)).collect();
+        if mine.len() >= GRANTS_PER_USER {
+            mine.sort_by_key(|(_, created)| *created);
+            for (k, _) in mine.iter().take(mine.len() + 1 - GRANTS_PER_USER) {
+                map.remove(k);
+            }
+        }
+        map.insert(id, Arc::new(grant));
     }
 }
 
@@ -97,11 +123,14 @@ pub async fn grant(State(state): State<AppState>, headers: HeaderMap, body: Opti
         return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no or bad token" }))).into_response();
     };
     let keys = body.map(|b| b.0.keys).unwrap_or_default();
-    let keys = keys.into_iter().filter(|(p, _)| PROVIDERS.iter().any(|x| x.name == p)).collect();
+    let keys = keys
+        .into_iter()
+        .filter(|(p, k)| PROVIDERS.iter().any(|x| x.name == p) && k.len() <= MAX_KEY)
+        .collect();
     let id = hex::encode(rand::random::<[u8; 24]>());
     tracing::info!(user = %user.id, "llm: grant for a session");
     let grant = Grant { user, store: state.store.clone(), keys: Mutex::new(keys), created: Instant::now() };
-    state.grants.map.lock().unwrap().insert(id.clone(), Arc::new(grant));
+    state.grants.insert(id.clone(), grant);
     ([("cache-control", "no-store")], Json(json!({ "grant": id }))).into_response()
 }
 
