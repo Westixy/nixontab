@@ -3,6 +3,8 @@ import { Vault } from './vault'
 import { SshAgent } from './sshagent'
 import { guestMayRead, guestPatterns } from './guestsecrets'
 import { loadCatalog } from './catalog'
+import { pullSettings, settingsChanged } from './settings'
+import { lang } from './i18n'
 
 // The VM: unkernel (Linux compiled to WebAssembly) running the NixOS image,
 // in a worker, loaded at runtime (not bundled) from /vendor/unkernel.
@@ -164,6 +166,14 @@ export async function prepareVm(): Promise<Prepared> {
     import(/* @vite-ignore */ url),
     Vault.open()
   ])
+  // The user's settings from the server into the cache (before the machine's
+  // choice is read below); a language from another device: reload into it, once.
+  const { languageChanged } = await pullSettings(vault, lang())
+  if (languageChanged && !sessionStorage.getItem('nixontab.settings.reloaded')) {
+    sessionStorage.setItem('nixontab.settings.reloaded', '1')
+    location.reload()
+    await new Promise(() => {})
+  }
   // Which machine: the lean one (NixOS's essentials and Nix) for a user with no
   // module enabled, the full one otherwise (lean-image.md).
   const enabled = await vault.modules()
@@ -276,6 +286,7 @@ export function rememberSettings(settings: Settings | null) {
     }
     else localStorage.removeItem(SETTINGS_KEY)
   } catch {}
+  settingsChanged()
 }
 
 export interface StartHooks {

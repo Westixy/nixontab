@@ -13,9 +13,9 @@
 - L123: Dependencies
 - L128: Known problems
 - L132: TODO
-- L178: Tests
-  - L180: Covered
-  - L184: Not covered
+- L185: Tests
+  - L187: Covered
+  - L191: Not covered
 
 <!-- /index -->
 
@@ -157,12 +157,19 @@ revisit if needed:
   started in the VM and opened through the port proxy, logged in
   (agent-ironclaw.md). Left: Baloo's persona in IronClaw's workspace, then
   IronClaw as the default engine and the page's agent retired.
-- **Next steps, in order**: C. settings on the server (below); D. onboarding;
-  E. the Courrier space; F. visible states, the design system, admin.
-- **Settings on the server**: the user's profile on the server with one
-  versioned settings schema and migrations, localStorage as a cache (Machine
-  is still per browser, localStorage); the window layout goes with it
-  (window-manager.md). Linked from ui-user.md, window-manager.md.
+- **Step C, settings on the server (done 2026-12-01)**: `GET|PUT
+  /api/settings` (server/src/settings.rs: version 1, language, interface,
+  machine — CPUs, memory, disk, kept —, the window layout; checked, an older
+  version migrated); `ui/src/settings.ts` keeps localStorage as the cache the
+  readers use, pulls at start (prepareVm, once the user is known; a first
+  device with local settings sends them up; a language from another device
+  reloads the page once into it), and sends the whole set up after any write
+  (i18n.ts, desk.ts, vm.ts, wm.ts). Tested: `tests/settings-sync.mjs` (two
+  devices of one user, 7 checks). Left: per-device exceptions (a phone may
+  want a smaller machine than the laptop), conflict handling (last write
+  wins).
+- **Next steps, in order**: D. onboarding; E. the Courrier space; F. visible
+  states, the design system, admin.
 - **Step 1 (in progress, 2026-12-01)**: the information architecture as a
   clickable mock-up (a private Design artifact; its sources are kept out of git
   in `.ux-mockup/`): the map (where each setting goes), Startup (who + go),

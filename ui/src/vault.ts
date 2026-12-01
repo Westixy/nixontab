@@ -243,6 +243,15 @@ export class Vault {
   }
 
   /** Personality and user-scope directives (no secrets). */
+  /** The user's settings (ui/src/settings.ts, server/src/settings.rs). */
+  async getSettings(): Promise<Record<string, unknown>> {
+    return (await this.api('settings')).json()
+  }
+
+  async putSettings(settings: unknown): Promise<void> {
+    await this.api('settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+  }
+
   async profile(): Promise<{ personality?: string; directives?: { id: string; text: string }[] }> {
     return (await this.api("profile")).json()
   }

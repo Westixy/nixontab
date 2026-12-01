@@ -385,6 +385,15 @@ impl Store {
         self.set_document(user, "modules.v1.json", config)
     }
 
+    /// The user's settings (settings.rs): language, interface, machine, window layout.
+    pub fn settings(&self, user: &User) -> Result<serde_json::Value> {
+        self.document(user, "settings.json")
+    }
+
+    pub fn set_settings(&self, user: &User, settings: &serde_json::Value) -> Result<()> {
+        self.set_document(user, "settings.json", settings)
+    }
+
     /// The user's profile for the agents: their personality and their
     /// user-scope directives (doc/functionnalities/module-protocol.md).
     pub fn profile(&self, user: &User) -> Result<serde_json::Value> {

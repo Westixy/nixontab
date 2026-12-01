@@ -7,6 +7,7 @@
 // Spec: doc/functionnalities/window-manager.md.
 import { lang } from './i18n'
 import { mountForest } from './forest'
+import { settingsChanged } from './settings'
 
 export interface WindowSpec {
   id: string
@@ -592,6 +593,7 @@ export class WindowManager {
       dockW: this.dockW
     }
     try { localStorage.setItem(STORE_KEY, JSON.stringify(s)) } catch {}
+    settingsChanged()
   }
 }
 

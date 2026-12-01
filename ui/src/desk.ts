@@ -11,6 +11,7 @@ import {
   type Directive, type Profile, type SessionConfigInput
 } from './sessionconfig'
 import { loadCatalog as loadModuleCatalog, type Catalog } from './catalog'
+import { settingsChanged } from './settings'
 
 const UI_KEY = 'nixontab.ui'
 export type Interface = 'user' | 'code'
@@ -21,6 +22,7 @@ export function savedInterface(): Interface {
 }
 export function rememberInterface(ui: Interface) {
   try { localStorage.setItem(UI_KEY, ui) } catch {}
+  settingsChanged()
 }
 
 let catalog: Promise<Catalog> | null = null

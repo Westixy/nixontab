@@ -118,7 +118,7 @@ next every minute with a slow zoom (still with reduced motion).
 - More windows: Courrier, a project, Réglages, a terminal, a guest service's page
   (the port proxy, [vm-runtime.md](vm-runtime.md#todo)).
 - Keyboard: focus next/previous window, tile/float, close.
-- The layout with the user's profile: see [ux-overhaul.md](ux-overhaul.md#todo).
+- The layout follows the user (done: `/api/settings`, ux-overhaul.md step C); per workspace when workspaces are projects.
 
 ## Tests
 

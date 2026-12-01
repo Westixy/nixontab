@@ -17,6 +17,7 @@ mod policy;
 mod proxy;
 mod relay;
 mod secrets;
+mod settings;
 mod wisp;
 
 use std::net::SocketAddr;

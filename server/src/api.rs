@@ -21,6 +21,7 @@
 //! - `GET|PUT /api/modules`           the user's module configuration, version 1 (the Bureau's; no secrets)
 //! - `GET|PUT /api/modules/v2`        the same, version 2 (namespaced ids; catalog.rs)
 //! - `GET|PUT /api/profile`           personality and user-scope directives
+//! - `GET|PUT /api/settings`          language, interface, machine, window layout (settings.rs)
 //! - `GET    /api/admin/users`        (admins) every user, no secrets
 //! - `POST   /api/admin/impersonate`  (admins) `{ id }`: a 1 h token to act as them (logged)
 //! - `POST   /api/github/{device,poll}` "Connect GitHub" (github.rs)
@@ -58,6 +59,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/modules", get(get_modules).put(put_modules))
         .route("/api/modules/v2", get(get_modules_v2).put(put_modules_v2))
         .route("/api/profile", get(get_profile).put(put_profile))
+        .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/admin/users", get(admin_users))
         .route("/api/admin/impersonate", post(admin_impersonate))
         .route("/api/github/device", post(crate::github::device))
@@ -208,6 +210,26 @@ async fn get_modules_v2(State(state): State<AppState>, headers: HeaderMap) -> Re
     match modules_v2(&state, &user) {
         Ok((_, v2)) => Json(v2).into_response(),
         Err(r) => r,
+    }
+}
+
+async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.settings(&user) {
+        Ok(v) => ([(header::CACHE_CONTROL, "no-store")], Json(crate::settings::migrate(v))).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn put_settings(State(state): State<AppState>, headers: HeaderMap, Json(v): Json<serde_json::Value>) -> Response {
+    let user = match user(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    let v = crate::settings::migrate(v);
+    if let Err(e) = crate::settings::check(&v) {
+        return invalid(e);
+    }
+    match state.store.set_settings(&user, &v) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => e.into_response(),
     }
 }
 

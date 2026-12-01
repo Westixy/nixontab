@@ -137,8 +137,8 @@ icons; under 900 px Réglages' tabs go on top; under 640 px the choices stack.
 
 ## TODO
 
-- Machine settings with the user's profile on the server: see
-  [ux-overhaul.md](ux-overhaul.md#todo).
+- Machine settings follow the user (done: `/api/settings`, ux-overhaul.md
+  step C); per-device exceptions are a TODO there.
 - Moi: passkeys and devices (sessions) list; change the password: the
   backend is in [accounts.md](accounts.md#todo), the UI goes in Moi.
 - Connexions (**step A done 2026-12-01**, ux-overhaul.md): from the format 2
