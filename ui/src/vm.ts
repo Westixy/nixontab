@@ -1,6 +1,7 @@
 import { ago, autoSave, dropSession, loadSession, saveSession, savedSession, sessionOwner, type SessionMeta } from './session'
 import { Vault } from './vault'
 import { SshAgent } from './sshagent'
+import { guestMayRead } from './guestsecrets'
 
 // The VM: unkernel (Linux compiled to WebAssembly) running the NixOS image,
 // in a worker, loaded at runtime (not bundled) from /vendor/unkernel.
@@ -431,7 +432,7 @@ function holdLock(name: string): Promise<boolean> {
   })
 }
 
-/** The guest's secrets (nix/secrets.nix): nixontab-secretd asks here, over vsock. */
+/** The guest's secrets (nix/secrets.nix): nixontab-secretd asks here, over vsock; only guestMayRead names (guestsecrets.ts). */
 const SECRETS_PORT = 6420
 function serveSecrets(kernel: Kernel, vault: Vault) {
   const vsock = (kernel as any).vsock
@@ -447,6 +448,8 @@ function serveSecrets(kernel: Kernel, vault: Vault) {
         text += new TextDecoder().decode(value)
       }
       const { name, program } = JSON.parse(text)
+      // The guest's own check can be skipped from inside the VM: the page's is the one that counts.
+      if (!guestMayRead(String(name))) throw new Error(`secret ${JSON.stringify(String(name).slice(0, 80))} is not for the guest`)
       const value = await vault.reveal(String(name), `guest ${String(program).slice(0, 160)}`)
       let bin = ''
       for (const b of value) bin += String.fromCharCode(b)

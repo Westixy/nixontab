@@ -5,14 +5,15 @@
 
 ## Index
 <!-- index -->
-- L19: TL;DR
-- L27: Technical documentation
-- L52: Dependencies
-- L57: Known problems
-- L64: TODO
-- L69: Tests
-  - L71: Covered (ad-hoc Chromium)
-  - L79: Not covered
+- L20: TL;DR
+- L30: Technical documentation
+- L62: Dependencies
+- L67: Known problems
+- L80: TODO
+- L87: Tests
+  - L89: Covered
+  - L95: Covered (ad-hoc Chromium)
+  - L103: Not covered
 
 <!-- /index -->
 
@@ -22,7 +23,9 @@ Programs in the VM get secrets **when they use them**, never from disk:
 `nixontab-secret get <name>`. A root daemon checks **which program asks**
 against the secrets the configuration **declares** (`nixontab.secrets`, by
 name or pattern, with the allowed packages), then asks the page over vsock;
-the page reads the vault. git uses it as its credential helper.
+the page reads the vault, **only for names on its own allowlist** (the
+daemon's check can be skipped from inside the VM). git uses it as its
+credential helper.
 
 ## Technical documentation
 
@@ -39,9 +42,16 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
   `git-credential-nixontab`, compared after resolving symlinks), to find the
   program that asks; its exe must be under one of the declared packages'
   store paths.
-- The page (`serveSecrets`, vsock 6420): `{name, program}` → `vault.reveal(name,
-  "guest uid …: <exe>")` → `{value: base64}` or `{error}`. nixontabd's access
-  log names the program.
+- The page (`serveSecrets`, vsock 6420): `{name, program}` → `guestMayRead(name)`
+  (`ui/src/guestsecrets.ts`) → `vault.reveal(name, "guest uid …: <exe>")` →
+  `{value: base64}` or `{error}`. nixontabd's access log names the program.
+- **The page's allowlist is the boundary**, not the daemon: any process of
+  the VM can open vsock 6420 itself (no privilege needed; the SSH relay does
+  it as `user`), and `user` has sudo. `GUEST_SECRETS` repeats the
+  `nixontab.secrets` patterns (`git/*`, `mail/*`; `tests/guest-secrets.mjs`
+  keeps them in step) and `NEVER_IN_GUEST` refuses `llm/*` (llm.internal adds
+  the key on the server) and `ssh/*` (the page is the SSH agent) whatever is
+  declared. Malformed names (`..`, empty parts) are refused.
 - `nixontab-secret get NAME`: the value on stdout, exit 1 with the reason.
 - `git-credential-nixontab` (`credential.helper = nixontab`): `git/<host>`;
   a bare token becomes `username=x-access-token`, or the secret holds
@@ -57,16 +67,30 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
 ## Known problems
 
 - A program allowed for a secret can do anything with it once it has it.
-- The process walk trusts `/proc` of the guest (root inside the VM could lie).
+- The process walk trusts `/proc` of the guest (root inside the VM could lie);
+  it only narrows which program gets a guest secret, the page's allowlist
+  decides which secrets can reach the VM at all.
+- Fixed 2026-12-01: before the page's allowlist, a process could ask the page
+  directly over vsock for any vault name (`llm/anthropic`, `ssh/id_ed25519`).
+- The allowlist is static (the image's declarations): a module's secrets are
+  given even when the module is disabled, as long as the image declares them.
 - `/run/secrets` files are restored by a resume (they are in the snapshot,
   which is encrypted).
 
 ## TODO
 
-- Declarations from the modules (mail → himalaya, compta → doli).
+- Declarations from the modules (mail → himalaya, compta → doli); then the
+  page's allowlist from the enabled modules (and the image's declarations)
+  instead of a constant.
 - Show the access log in the Bureau.
 
 ## Tests
+
+### Covered
+
+- `tests/guest-secrets.mjs` (`node --experimental-strip-types`): the page's
+  allowlist (declared given; `llm/*`, `ssh/*`, undeclared, malformed refused)
+  and that it matches `nix/secrets.nix`.
 
 ### Covered (ad-hoc Chromium)
 
@@ -78,5 +102,7 @@ program ──unix socket── nixontab-secretd ──vsock 2:6420── page (
 
 ### Not covered
 
+- In Chromium: a guest process asking vsock 6420 for `llm/anthropic` directly
+  (`socat - VSOCK-CONNECT:2:6420`) gets an error.
 - `file = true` secrets (none declared yet).
 - A locked vault (mode "user") while the guest asks.
