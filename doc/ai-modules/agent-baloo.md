@@ -1,6 +1,6 @@
 # Baloo
 
-**Status:** partial (wired in the Bureau with the vault's key; the agent still runs in the page)
+**Status:** partial (wired in the Bureau with the vault's key; the agent still runs in the page). Decided 2026-12-01: Baloo becomes a persona of IronClaw, and the page's Rig agent is retired once IronClaw's window works (module-architecture.md, "agent engines")
 **Type:** `agent`
 **Scope:** user
 **Code:** `agent/src/lib.rs` (persona), `ui/src/personas.ts`, `ui/public/agent/worker.js`, `shell/src/agent.rs`, `ui/src/desk.ts`

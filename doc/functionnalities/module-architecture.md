@@ -5,19 +5,20 @@
 
 ## Index
 <!-- index -->
-- L24: TL;DR
-- L32: Technical documentation
-  - L34: Providers (the I/O)
-  - L46: Projects (the composition)
-  - L53: Decided (2026-12-01)
-  - L70: Proposal: a project's directory
-  - L149: From what exists
-- L160: Dependencies
-- L166: Known problems
-- L170: TODO
-- L192: Tests
-  - L194: Covered
-  - L198: Not covered
+- L25: TL;DR
+- L33: Technical documentation
+  - L35: Providers (the I/O)
+  - L47: Projects (the composition)
+  - L54: Decided (2026-12-01)
+  - L71: Decided: agent engines, not our own agent (2026-12-01)
+  - L104: Proposal: a project's directory
+  - L183: From what exists
+- L194: Dependencies
+- L200: Known problems
+- L204: TODO
+- L229: Tests
+  - L231: Covered
+  - L235: Not covered
 
 <!-- /index -->
 
@@ -66,6 +67,39 @@ may open pull requests, never merge".
   as such). Alongside, **flakeBOM and flakeAudit** are added, in test, to the
   generation of the base images: a bill of materials of what goes into an
   image, and an audit of it.
+
+### Decided: agent engines, not our own agent (2026-12-01)
+
+nixontab stops writing an agent. It **runs existing ones in the VM and wraps
+them**: an `agent` module does the connection (login, keys), the lifecycle
+(start, stop, survive the tab), the persona, the MCP tools and the guard rails;
+the agent's own interface does the conversation.
+
+| Engine | For | Interface | LLM access | Page |
+|---|---|---|---|---|
+| **IronClaw** | the non-technical user (Baloo) | its WebUI (`ironclaw serve`, 127.0.0.1:3000, a token login) in a window of the Bureau, through the port proxy | `llm.internal`: no key in the VM | [agent-ironclaw.md](../ai-modules/agent-ironclaw.md) |
+| **Claude Code** | the code interface, a user with a Claude plan | **Remote Control**: claude.ai/code or the Claude app drive the session running in the VM | the user's claude.ai login (`claude auth login`, wrapped by the module) | [agent-claude-code.md](../ai-modules/agent-claude-code.md) |
+
+- **The Bureau stays the home**: Réglages, Connexions, the vault, projects.
+  An engine is configured there and opened from there.
+- **The Rig agent in the page (agent/, assistant.md) is retired** once the
+  IronClaw window works; until then it stays as it is.
+- **Personas are engine-neutral**: `~/.session-config/personality.md` and the
+  directives (module-protocol.md) are written as files; each module hands them
+  to its engine (IronClaw's identity files, Claude Code's `CLAUDE.md` /
+  output style).
+- **Guard rails are technical where the engine allows it**: Claude Code's
+  `PreToolUse` hooks and `permissions.deny` on sending/publishing tools;
+  IronClaw's tool approvals in its WebUI.
+- **The port proxy comes first** (vm-runtime.md): it opens IronClaw's WebUI,
+  the sites' preview and any guest web app.
+- **Consequence for Claude Code**: Remote Control needs a claude.ai
+  subscription login and does not work when `ANTHROPIC_BASE_URL` points away
+  from api.anthropic.com or with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`
+  (code.claude.com/docs/en/remote-control). So Claude Code leaves
+  `llm.internal`, and its OAuth credentials live in the VM while it runs: the
+  one exception to "no LLM key in the VM", the user's own login, kept in the
+  vault between sessions.
 
 ### Proposal: a project's directory
 
@@ -168,6 +202,9 @@ Why this shape:
 - None yet (design).
 
 ## TODO
+
+- The port proxy (vm-runtime.md), then the IronClaw window and the Claude
+  Code module (agent engines above); retire the Rig agent after.
 
 Open questions for the design session:
 

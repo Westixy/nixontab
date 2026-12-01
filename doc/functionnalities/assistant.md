@@ -1,6 +1,6 @@
 # Assistant
 
-**Status:** partial (Rig agent in the page; Baloo persona and IronClaw planned)
+**Status:** partial (Rig agent in the page); to be retired, decided 2026-12-01: the agents are IronClaw and Claude Code in the VM, wrapped by modules (module-architecture.md, "agent engines")
 **Code:** `agent/src/lib.rs`, `ui/public/agent/worker.js`, `ui/src/rpc.js`, `shell/src/agent.rs`
 
 ## Index

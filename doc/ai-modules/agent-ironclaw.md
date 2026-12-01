@@ -10,12 +10,12 @@
 - L22: TL;DR
 - L29: Parameters
 - L37: Technical documentation
-- L58: Dependencies
-- L63: Known problems
-- L68: TODO
-- L74: Tests
-  - L76: Covered
-  - L82: Not covered
+- L72: Dependencies
+- L77: Known problems
+- L82: TODO
+- L88: Tests
+  - L90: Covered
+  - L96: Not covered
 
 <!-- /index -->
 
@@ -52,8 +52,22 @@ ships an `aarch64-unknown-linux-musl` static binary.
   holds the placeholder. The user's own configuration is never touched.
 - Use: `ironclaw repl` (interactive), `ironclaw run --message "…"` (one turn).
 
-**Planned**: a service with its WebUI on the guest's loopback, shown in the
-page through a port proxy (`vm.fetch`); as a Bureau agent (module).
+**Planned (decided 2026-12-01: the engine for the non-technical user,
+module-architecture.md "agent engines")**: a service with its WebUI, shown in
+a window of the Bureau through the port proxy (`vm.fetch`).
+
+- `ironclaw serve` (`--host`, `--port`, or `[webui].listen_host` /
+  `listen_port`): 127.0.0.1:3000 by default. Login with a bearer token
+  (`~/.ironclaw/reborn/webui-token`, or `IRONCLAW_REBORN_WEBUI_TOKEN`): the
+  module sets it and the page opens `/login?token=…` itself.
+- Its WebUI: chat with tool calls inline, approvals of sensitive actions, tool
+  permissions, memory, routines (cron, events, webhooks: the scheduler TODO),
+  settings, extensions (github.com/nearai/ironclaw, docs/using/webui.mdx).
+- Serving under a sub-path is not documented: give it its own origin in the
+  proxy.
+- The persona: Baloo's character sheet (`personality.md`) and the directives
+  into its identity files (README: "Identity Files"; their names and place
+  still to check in its docs).
 
 ## Dependencies
 
