@@ -12,7 +12,7 @@ in
 {
   # The lean base: what every machine has. What modules bring (secrets, mail,
   # the agents' CLIs…) is in full.nix (doc/functionnalities/lean-image.md).
-  imports = [ ./guest-etc.nix ./persist.nix ];
+  imports = [ ./guest-etc.nix ./persist.nix ./prompt.nix ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
   system.stateVersion = "26.05";

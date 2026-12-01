@@ -9,13 +9,13 @@
 - L30: Technical documentation
   - L32: The image
   - L53: The NixOS configuration (guest.nix)
-  - L72: /etc/nixos
-- L78: Dependencies
-- L84: Known problems
-- L92: TODO
-- L98: Tests
-  - L100: Covered
-  - L107: Not covered
+  - L84: /etc/nixos
+- L90: Dependencies
+- L96: Known problems
+- L104: TODO
+- L110: Tests
+  - L112: Covered
+  - L119: Not covered
 
 <!-- /index -->
 
@@ -67,6 +67,18 @@ persistence.md; `psi=0`: suspend-resume.md). It is published in the site's
 - The Nix sandbox stays on (namespaces work), flakes enabled,
   `trusted-users = root @wheel`.
 - `user`: normal user, uid 1000, wheel, no password; root likewise.
+- The bash prompt (`prompt.nix`, `prompt.bash`): a home-made powerline
+  (last status if not 0, root, the directory's last three parts, git's branch
+  read from `.git/HEAD`, `nix shell`, jobs). Pure bash, no fork per prompt;
+  the arrows (U+E0B0) are xterm.js custom glyphs (WebGL renderer), no font
+  needed. A directory name is put in PS1 escaped (no `$(…)` runs).
+  `NIXONTAB_PROMPT=plain` or the Linux console: `user@host:dir$`.
+- The message of the day (`motd.bash`, in `interactiveShellInit`): when a
+  terminal opens (an interactive login bash: `openPty` runs `bash -l`; not in
+  subshells nor the agents' `bash -c`), Baloo's face, the system, CPUs,
+  memory, whether `~` is kept, the enabled modules (`~/.session-config/`),
+  and a random tip, in the user's language. Builtins only. Off:
+  `NIXONTAB_MOTD=off` or `~/.hushlogin`.
 - Imports `persist.nix` and `secrets.nix`.
 
 ### /etc/nixos
