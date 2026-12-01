@@ -21,7 +21,8 @@ cd "$(dirname "$0")/.."
 echo "== build"
 site=$(nix build .#site --no-link --print-out-paths)
 bin=$(nix build .#server-static --no-link --print-out-paths)/bin/nixontabd
-file -L "$bin" | grep -q "statically linked" || { echo "not a static binary: $bin" >&2; exit 1; }
+# Static (musl): no dynamic loader to find on the host.
+if grep -qa "ld-linux" "$bin"; then echo "not a static binary: $bin" >&2; exit 1; fi
 
 echo "== upload to $HOST (staging)"
 remote_home=$(ssh "$HOST" 'echo $HOME')
