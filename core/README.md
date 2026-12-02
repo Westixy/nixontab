@@ -1,5 +1,20 @@
 # nixontab
 
+> [!WARNING]
+> **An experiment, not a product. It is not maintained.**
+>
+> This repository is a test project: its only goal is to see **what is possible**
+> with Linux (NixOS) on pure WebAssembly — in a browser tab, and in WASI runtimes
+> with no JavaScript at all. It is **not meant to become a product**: no support,
+> no releases, no stability, no security guarantees, and **no maintenance** — issues
+> and pull requests may stay unanswered. Read it, learn from it, borrow ideas;
+> don't run it for anything that matters.
+>
+> The heavy lifting (Linux compiled to WebAssembly, the aarch64 CPU emulator) is
+> [unkernel](https://github.com/pithings/unkernel)'s work. Live demo, for as long
+> as it stays up: <https://nixontab.wagu.lu>.
+
+
 Linux in a browser tab, on pure WebAssembly: a NixOS (aarch64) system run by
 [unkernel](https://github.com/pithings/unkernel) (Linux compiled to
 WebAssembly, user programs on a JIT-compiled CPU), declared in Nix and built
