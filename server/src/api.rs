@@ -25,6 +25,7 @@
 //! - `GET|PUT /api/settings`          language, interface, machine, window layout (settings.rs)
 //! - `GET    /api/admin/users`        (admins) every user, no secrets
 //! - `POST   /api/admin/impersonate`  (admins) `{ id }`: a 1 h token to act as them (logged)
+//! - `POST   /api/admin/network`      (admins) `{ id, allowed }`: their machine may reach the Internet (logged)
 //! - `POST   /api/github/{device,poll}` "Connect GitHub" (github.rs)
 //! - `POST   /api/proxy`              a web server in the VM on its own origin (proxy.rs)
 
@@ -65,6 +66,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/admin/users", get(admin_users))
         .route("/api/admin/impersonate", post(admin_impersonate))
+        .route("/api/admin/network", post(admin_network))
         .route("/api/github/device", post(crate::github::device))
         .route("/api/github/poll", post(crate::github::poll))
 }
@@ -135,6 +137,28 @@ async fn admin_impersonate(State(state): State<AppState>, headers: HeaderMap, Js
         Ok((user, token)) => user_json(&user, Some(&token)).into_response(),
         Err(e) => e.into_response(),
     }
+}
+
+#[derive(Deserialize)]
+struct NetworkRequest {
+    id: String,
+    allowed: bool,
+}
+
+async fn admin_network(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<NetworkRequest>) -> Response {
+    let me = match admin(&state, &headers) { Ok(u) => u, Err(r) => return r };
+    match state.store.set_network(&me, &req.id, req.allowed) {
+        Ok(user) => Json(json!({ "id": user.id, "network": user.network })).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+/// Whether this user's machine may reach the Internet: every machine with
+/// `--network all`, an admin's, or one an admin granted it to.
+pub fn network_allowed(state: &AppState, user: &User) -> bool {
+    state.network_all
+        || user.username.as_ref().is_some_and(|n| state.admins.contains(n))
+        || state.store.network_granted(&user.id)
 }
 
 #[derive(Deserialize)]
@@ -354,6 +378,7 @@ async fn session(State(state): State<AppState>, ConnectInfo(peer): ConnectInfo<S
         let mut v = user_json(&user, None).0;
         v["admin"] = json!(by.is_none() && user.username.as_ref().is_some_and(|n| state.admins.contains(n)));
         v["impersonatedBy"] = json!(by);
+        v["network"] = json!(network_allowed(&state, &user));
         return Json(v).into_response();
     }
     // A new anonymous user: a key pair and a directory each, so not without bound.

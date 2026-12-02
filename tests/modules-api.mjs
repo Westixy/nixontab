@@ -20,7 +20,7 @@ const site = path.join(tmp, "site"), state = path.join(tmp, "state");
 fs.cpSync(path.join(root, "ui/public/modules"), path.join(site, "modules"), { recursive: true });
 const port = await new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const base = `http://127.0.0.1:${port}`;
-const server = spawn(bin, ["--site", site, "--listen", `127.0.0.1:${port}`, "--state", state], { stdio: ["ignore", "ignore", "inherit"] });
+const server = spawn(bin, ["--site", site, "--listen", `127.0.0.1:${port}`, "--state", state, "--network", "all"], { stdio: ["ignore", "ignore", "inherit"] });
 process.on("exit", () => { server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); });
 for (let i = 0; ; i++) {
   try { await fetch(`${base}/api/catalog`); break; } catch { if (i > 100) throw new Error("nixontabd did not start"); await new Promise((r) => setTimeout(r, 100)); }

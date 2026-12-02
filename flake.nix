@@ -101,7 +101,7 @@
         # NIXONTAB_RELAY_HOSTS=api.example.com nix run .   (LLM endpoints without CORS)
         program = toString (pkgs.writeShellScript "nixontab" ''
           exec ${self.packages.${system}.server}/bin/nixontabd \
-            --site ${self.packages.${system}.site} --listen 127.0.0.1:''${PORT:-8080} "$@"
+            --site ${self.packages.${system}.site} --listen 127.0.0.1:''${PORT:-8080} --network all "$@"
         '');
       };
 

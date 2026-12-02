@@ -94,7 +94,7 @@ await imap(["LOGIN me@example.ch test", msg("Fiduciaire Dupont <compta@dupont.ch
 
 const port = await freePort();
 const state = fs.mkdtempSync(path.join(os.tmpdir(), "nixontab-mail-"));
-const server = spawn(bin, ["--site", site, "--listen", `127.0.0.1:${port}`, "--state", state, "--wisp-allow-private"], { stdio: ["ignore", "ignore", "inherit"] });
+const server = spawn(bin, ["--site", site, "--listen", `127.0.0.1:${port}`, "--state", state, "--wisp-allow-private", "--network", "all"], { stdio: ["ignore", "ignore", "inherit"] });
 process.on("exit", () => {
   server.kill();
   spawnSync(path.join(path.dirname(dovecot), "doveadm"), ["-c", path.join(imapDir, "dovecot.conf"), "stop"]);

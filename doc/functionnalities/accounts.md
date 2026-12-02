@@ -13,7 +13,7 @@
 - L94: Tests
   - L96: Covered
   - L106: Covered (admin)
-  - L110: Not covered
+  - L112: Not covered
 
 <!-- /index -->
 
@@ -106,6 +106,8 @@ data disk and saved session.
 ### Covered (admin)
 
 - `cargo test` `admins_impersonate_with_a_temporary_logged_token`.
+- `tests/network-grant.mjs`: the admin grants and revokes a user's network
+  (Admin page: the Network column; `POST /api/admin/network`).
 
 ### Not covered
 

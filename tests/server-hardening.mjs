@@ -18,7 +18,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "nixontab-hardening-"));
 fs.mkdirSync(path.join(tmp, "site"));
 const free = await new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const host = `localhost:${free}`;
-const server = spawn(bin, ["--site", path.join(tmp, "site"), "--listen", `127.0.0.1:${free}`, "--state", path.join(tmp, "state")], { stdio: ["ignore", "ignore", "inherit"] });
+const server = spawn(bin, ["--site", path.join(tmp, "site"), "--listen", `127.0.0.1:${free}`, "--state", path.join(tmp, "state"), "--network", "all"], { stdio: ["ignore", "ignore", "inherit"] });
 process.on("exit", () => { server.kill(); fs.rmSync(tmp, { recursive: true, force: true }); });
 let token;
 for (let i = 0; ; i++) {

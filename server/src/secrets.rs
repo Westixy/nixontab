@@ -68,6 +68,11 @@ pub struct User {
     /// Temporary tokens an admin got to act as this user.
     #[serde(default)]
     impersonations: Vec<Impersonation>,
+    /// An admin let their machine reach the Internet through the WISP relay
+    /// (`--network granted`, the default; admins always may). Without it,
+    /// only the internal hosts (llm.internal).
+    #[serde(default)]
+    pub network: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -115,6 +120,8 @@ pub struct UserSummary {
     pub created: u64,
     pub secrets: usize,
     pub modules: Vec<String>,
+    /// The Internet through the WISP relay (granted by an admin).
+    pub network: bool,
 }
 
 /// How long an admin may act as a user with one token.
@@ -311,6 +318,7 @@ impl Store {
             tokens: Vec::new(),
             logins: Vec::new(),
             impersonations: Vec::new(),
+            network: false,
         };
         let wrapped = age::encrypt(&self.server.to_public(), key.to_string().expose_secret().as_bytes())
             .map_err(|e| Error::Invalid(e.to_string()))?;
@@ -352,10 +360,33 @@ impl Store {
             let modules = self.modules(&user).ok()
                 .and_then(|v| v.as_object().map(|o| o.iter().filter(|(_, m)| m.get("enabled").and_then(|e| e.as_bool()) == Some(true)).map(|(k, _)| k.clone()).collect()))
                 .unwrap_or_default();
-            out.push(UserSummary { secrets: self.list(&user).map(|l| l.len()).unwrap_or(0), modules, id: user.id, username: user.username, mode: user.mode, created: user.created });
+            out.push(UserSummary { secrets: self.list(&user).map(|l| l.len()).unwrap_or(0), modules, network: user.network, id: user.id, username: user.username, mode: user.mode, created: user.created });
         }
         out.sort_by(|a, b| b.created.cmp(&a.created));
         Ok(out)
+    }
+
+    /// Let a user's machine reach the Internet through the WISP relay, or not
+    /// (logged on both sides). Their open WISP connections keep what they had:
+    /// it applies from their next one (a reload).
+    pub fn set_network(&self, admin: &User, id: &str, allowed: bool) -> Result<User> {
+        if !valid_id(id) {
+            return Err(Error::NotFound);
+        }
+        let _lock = self.users.lock().unwrap_or_else(|e| e.into_inner());
+        let mut user = self.load_user(id).ok_or(Error::NotFound)?;
+        user.network = allowed;
+        self.save_user(&user)?;
+        let by = admin.username.clone().unwrap_or_else(|| admin.id.clone());
+        let what = if allowed { "granted" } else { "revoked" };
+        self.log(&user, &format!("network {what} by admin {by}"));
+        self.log(admin, &format!("network {what} for {}", user.username.clone().unwrap_or_else(|| user.id.clone())));
+        Ok(user)
+    }
+
+    /// Whether this user's machine may reach the Internet (read now, not from a grant).
+    pub fn network_granted(&self, id: &str) -> bool {
+        valid_id(id) && self.load_user(id).is_some_and(|u| u.network)
     }
 
     /// A temporary token to act as a user (logged on both sides).

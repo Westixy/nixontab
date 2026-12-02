@@ -86,6 +86,12 @@ struct Args {
     #[arg(long, value_name = "USERNAME")]
     create_user: Option<String>,
 
+    /// Who may reach the Internet from their machine (the WISP relay): `granted`,
+    /// the admins and the users an admin granted it to (Admin, Network); `all`,
+    /// everyone (local development). The others keep the internal hosts (llm.internal).
+    #[arg(long, env = "NIXONTAB_NETWORK", value_enum, default_value_t = Network::Granted)]
+    network: Network,
+
     /// Where users and their secrets are kept, and the server's age key.
     #[arg(long, env = "NIXONTAB_STATE", default_value = "nixontab-state")]
     state: PathBuf,
@@ -97,6 +103,12 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 's
 connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:* http://localhost:* http://127.0.0.1:*; \
 frame-src 'self' https: http:; \
 object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+
+#[derive(Clone, Copy, Debug, PartialEq, clap::ValueEnum)]
+enum Network {
+    Granted,
+    All,
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -112,6 +124,10 @@ pub struct AppState {
     pub admins: Arc<Vec<String>>,
     pub http: reqwest::Client,
     pub limits: Arc<limits::Limits>,
+    /// `--network all`: every machine may reach the Internet.
+    pub network_all: bool,
+    /// What a machine not allowed out may reach: nothing (its internal hosts only).
+    pub no_egress: Arc<policy::Egress>,
 }
 
 #[tokio::main]
@@ -155,6 +171,8 @@ async fn main() {
             .expect("http client"),
         store: Arc::new(secrets::Store::open(&args.state).unwrap_or_else(|e| panic!("state {}: {e}", args.state.display()))),
         limits: Arc::new(limits::Limits::new(args.behind_proxy)),
+        network_all: args.network == Network::All,
+        no_egress: Arc::new(policy::Egress { allow_private: false, deny: vec!["0.0.0.0/0".parse().unwrap(), "::/0".parse().unwrap()] }),
     };
 
     // An empty --csp: an empty header, i.e. no policy.
@@ -203,6 +221,7 @@ async fn main() {
     } else {
         tracing::info!("llm relay: {}", args.relay_hosts.join(", "));
     }
+    tracing::info!("network: {}", if args.network == Network::All { "every machine (--network all)" } else { "admins and the users they grant it to" });
     if args.wisp_allow_private {
         tracing::warn!("wisp: private addresses allowed (dev only)");
     }
@@ -232,8 +251,10 @@ async fn wisp_upgrade(
     let Some(guard) = state.limits.wisp_open(grant.user_id()) else {
         return limits::too_many("network connections (close another tab)");
     };
+    // The Internet, or only the internal hosts (decided now: an admin may have changed it).
+    let egress = if api::network_allowed(&state, grant.user()) { state.egress.clone() } else { state.no_egress.clone() };
     let internal: Arc<dyn wisp::Internal> = Arc::new(llm::Internal { grant, http: state.http.clone() });
-    let session = wisp::Session { egress: state.egress.clone(), internal: Some(internal) };
+    let session = wisp::Session { egress, internal: Some(internal) };
     ws.on_upgrade(move |socket| async move {
         wisp::serve(socket, session).await;
         drop(guard);

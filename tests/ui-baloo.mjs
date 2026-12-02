@@ -22,7 +22,7 @@ const { default: puppeteer } = await import(process.env.PUPPETEER ?? "puppeteer-
 
 const port = await new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const state = fs.mkdtempSync(path.join(os.tmpdir(), "nixontab-baloo-"));
-const server = spawn(bin, ["--site", site, "--listen", `127.0.0.1:${port}`, "--state", state], { stdio: ["ignore", "ignore", "inherit"] });
+const server = spawn(bin, ["--site", site, "--listen", `127.0.0.1:${port}`, "--state", state, "--network", "all"], { stdio: ["ignore", "ignore", "inherit"] });
 process.on("exit", () => { server.kill(); fs.rmSync(state, { recursive: true, force: true }); });
 for (let i = 0; ; i++) {
   try { await fetch(`http://127.0.0.1:${port}/api/catalog`); break; } catch { if (i > 100) throw new Error("nixontabd did not start"); await new Promise((r) => setTimeout(r, 100)); }

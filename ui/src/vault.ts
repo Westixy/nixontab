@@ -232,6 +232,13 @@ export class Vault {
     return (await this.api("admin/users")).json()
   }
 
+  /** Let a user's machine reach the Internet, or not (admins; logged on both sides). */
+  async setNetwork(id: string, allowed: boolean): Promise<void> {
+    await this.api("admin/network", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, allowed })
+    })
+  }
+
   /** Act as a user (a 1 h token; logged on both sides). Reload to use it. */
   async impersonate(id: string): Promise<void> {
     const a = await (await this.api("admin/impersonate", {
