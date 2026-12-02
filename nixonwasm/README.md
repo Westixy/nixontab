@@ -17,6 +17,12 @@ into one 15 MB module whose imports are WASI preview 1 and wasi-threads
   call of the guest (its file table is held), so the console is read by a
   thread of its own (wasi-threads); wasmer reads `thread-spawn`'s argument
   as a WASIX ThreadStart (64 bytes: stack top and size), so it is one.
+- **Network** (wasmer `--net`, `nixonwasm.wasm`): DHCP (10.0.2.15/24, gateway
+  10.0.2.2), DNS (10.0.2.3, WASIX `resolve`), TCP to anywhere through a
+  user-mode gateway (`host/src/net.rs`, smoltcp): `getent hosts`, `/dev/tcp`,
+  and Nix: `nix copy --from https://cache.nixos.org` of `hello` in 2 s, then
+  it runs. No UDP besides DNS/DHCP, no ICMP, no IPv6; a connect blocks the
+  machine for its round trip (to make asynchronous).
 - **wasmi 1.0.9** (interpreter, `nixonwasm-1t.wasm`): runs, but ~15-30x
   slower: the kernel and initramfs in under a second, systemd at 140 s, and
   12 minutes were not enough to reach the console (the activation's user
@@ -26,8 +32,8 @@ into one 15 MB module whose imports are WASI preview 1 and wasi-threads
 ```bash
 nix develop -c nixonwasm/build-wasmer.sh            # -> nixonwasm/out/w/{nixonwasm.wasm,nixonwasm-1t.wasm,boot/}
 cd nixonwasm/out/w
-wasmtime run -W threads=y,shared-memory=y,max-memory-size=4294967296 -S threads=y --dir boot::/boot nixonwasm.wasm
-wasmer run --llvm --volume boot:/boot nixonwasm.wasm
+wasmer run --llvm --net --volume boot:/boot nixonwasm.wasm
+wasmtime run -W threads=y,shared-memory=y,max-memory-size=4294967296 -S threads=y --dir boot::/boot nixonwasm-wasi.wasm  # (no network)
 wasmi_cli --dir boot nixonwasm-1t.wasm
 ```
 
@@ -130,3 +136,17 @@ Known: stage 2 prints `init: line 114: /dev/fd/63: No such file or directory`
 
 Left: wasmer's console (above), the network (a user-mode stack on WASIX sockets),
 kwtty, several CPUs, a `wasmer.toml` package (`wasmer run nixonwasm`).
+
+## The network (`host/src/net.rs`, feature `net`)
+
+A gateway on WASIX sockets, as unkernel's NetStack in JS: the kernel's NIC
+(`wasm_driver_net_*`: raw Ethernet frames, IRQ value 4) talks to smoltcp
+(gateway 10.0.2.2, `any_ip`: TCP to any address) plus a hand-written DHCP
+server and a DNS answering A queries with WASIX `resolve`. At a guest SYN,
+the host connects a real socket (WASIX `sock_open`/`sock_connect`; refused:
+the guest gets a reset), smoltcp listens on that endpoint, and bytes go both
+ways at each tick (each 20 ms idle slice, and each frame the guest sends).
+The guest's NIC offloads checksums: smoltcp verifies none on the way in
+(else it drops every TCP segment silently). WASIX ABI checked with
+`probe/` (a socket probe): `__wasi_addr_port_t` = tag @0 (1 = inet4), port
+little-endian @2, octets @4, 20 bytes; `resolve` entries 18 bytes, octets @2.

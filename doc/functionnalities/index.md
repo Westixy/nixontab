@@ -67,7 +67,7 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 
 | Functionality | Status | Page | In one line |
 |---|---|---|---|
-| nixonwasm | partial | [nixonwasm.md](nixonwasm.md) | NixOS in a pure WASI runtime, no JS: console and persistence under wasmtime and wasmer (--llvm); wasmi too slow; no network, one CPU yet |
+| nixonwasm | partial | [nixonwasm.md](nixonwasm.md) | NixOS in a pure WASI runtime, no JS: console, persistence, and under wasmer (--llvm --net) the network (Nix substitutes); wasmi too slow; one CPU yet |
 | Repository split | in progress | [repo-split.md](repo-split.md) | nixontab (Linux on wasm: core/) and Mowgli (the webAgent distribution) become two repositories |
 | Guest system | working | [guest-system.md](guest-system.md) | NixOS aarch64 as an unkernel distro image (erofs), its unkernel glue, the user |
 | VM runtime | working | [vm-runtime.md](vm-runtime.md) | unkernel in the page (worker, SMP) or under Bun/Node: devices, exec, ptys |

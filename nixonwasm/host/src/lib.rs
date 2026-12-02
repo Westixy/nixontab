@@ -19,6 +19,9 @@
 //! base initramfs), `cmdline` and the image `nixos.erofs`.
 #![no_std]
 
+#[cfg(feature = "net")]
+mod net;
+
 use core::arch::wasm32;
 use core::ptr;
 
@@ -668,6 +671,9 @@ pub extern "C" fn k_poll_oneoff(inp: i32, out: i32, nsubs: i32, nevents: i32) ->
     }
     loop {
         let input = pump_stdin();
+        // The network's frames for the guest wake it too (their IRQ is raised).
+        #[cfg(feature = "net")]
+        let input = net::tick() | input;
         // What is ready now.
         let mut k = 0usize;
         let mut wait = SLICE_NS;
@@ -843,10 +849,6 @@ absent! {
     wasm_driver_serial_open(a: i32) -> i32 = ENODEV;
     wasm_driver_shm_init(a: i32) -> i32 = ENODEV;
     wasm_driver_shm_request(a: i64, b: i32) -> i32 = ENODEV;
-    wasm_driver_net_init(a: i64) -> i64 = ENODEV as i64;
-    wasm_driver_net_rx_len() -> i64 = 0;
-    wasm_driver_net_recv(a: i64, b: i64) -> i64 = 0;
-    wasm_driver_net_send(a: i64, b: i64) -> i64 = ENODEV as i64;
     wasm_driver_usb_init() -> i32 = ENODEV;
     wasm_driver_usb_port(a: i32) -> i32 = 0;
     wasm_driver_usb_port_op(a: i32, b: i32) -> i32 = ENODEV;
@@ -889,3 +891,33 @@ absent! {
 #[unsafe(no_mangle)] pub extern "C" fn wasm_driver_bt_close(_: i32) {}
 #[unsafe(no_mangle)] pub extern "C" fn wasm_driver_sound_capture_event(_: i32, _: i32, _: i32, _: i32) {}
 #[unsafe(no_mangle)] pub extern "C" fn wasm_driver_sound_event(_: i32, _: i32, _: i32, _: i32) {}
+
+// The NIC: the user-mode gateway (net.rs, feature "net": WASIX sockets), else absent.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_driver_net_init(mac: i64) -> i64 {
+    #[cfg(feature = "net")]
+    return net::net_init(mac);
+    #[cfg(not(feature = "net"))]
+    { let _ = mac; ENODEV as i64 }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_driver_net_send(buf: i64, len: i64) -> i64 {
+    #[cfg(feature = "net")]
+    return net::net_send(buf, len);
+    #[cfg(not(feature = "net"))]
+    { let _ = (buf, len); ENODEV as i64 }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_driver_net_rx_len() -> i64 {
+    #[cfg(feature = "net")]
+    return net::net_rx_len();
+    #[cfg(not(feature = "net"))]
+    0
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_driver_net_recv(buf: i64, max: i64) -> i64 {
+    #[cfg(feature = "net")]
+    return net::net_recv(buf, max);
+    #[cfg(not(feature = "net"))]
+    { let _ = (buf, max); 0 }
+}
