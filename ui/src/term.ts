@@ -45,6 +45,8 @@ export interface TerminalHandle {
   /** End the program if it runs, and start it again. */
   restart(): void
   focus(): void
+  /** End the program and free the terminal (the element stays, empty). */
+  dispose(): void
 }
 
 export function mountTerminal(body: HTMLElement, vm: Vm, opts: TerminalOptions = {}): TerminalHandle {
@@ -83,7 +85,8 @@ export function mountTerminal(body: HTMLElement, vm: Vm, opts: TerminalOptions =
       pty?.resize(cols, rows)
     }
   }
-  new ResizeObserver(() => fit()).observe(host)
+  const observer = new ResizeObserver(() => fit())
+  observer.observe(host)
 
   // Keystrokes: gathered within a microtask (a paste or a key repeat is one write).
   let typed = ''
@@ -162,7 +165,15 @@ export function mountTerminal(body: HTMLElement, vm: Vm, opts: TerminalOptions =
       term.reset()
       void start()
     },
-    focus: () => term.focus()
+    focus: () => term.focus(),
+    dispose: () => {
+      const old = pty
+      pty = null
+      ended = true
+      if (old) { old.kill('SIGTERM'); void old.close() }
+      observer.disconnect()
+      term.dispose()
+    }
   }
 }
 

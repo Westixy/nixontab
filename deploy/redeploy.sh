@@ -28,9 +28,12 @@ echo "== upload to $HOST (staging)"
 remote_home=$(ssh "$HOST" 'echo $HOME')
 ssh "$HOST" 'mkdir -p ~/nixontab-staging'
 # Dereferenced, plain files; unchanged ones are taken from the deployed site (no re-upload).
+# --checksum: every file out of the Nix store has the same mtime (1970-01-01T00:00:01),
+# so rsync's size+mtime check would take a changed file of the same size
+# (index.html, a guest image…) from the old site.
 copy_from=/opt/nixontab/site
 ssh "$HOST" "test -d $copy_from" || copy_from="$remote_home/nixontab/site"
-rsync -aL --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r --copy-dest="$copy_from" --info=stats1 \
+rsync -aL --checksum --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r --copy-dest="$copy_from" --info=stats1 \
   "$site/" "$HOST:nixontab-staging/site/"
 rsync -L --chmod=u=rwx,go=rx "$bin" "$HOST:nixontab-staging/nixontabd"
 rsync deploy/nixontab.service "$HOST:nixontab-staging/nixontab.service"

@@ -502,3 +502,5 @@
 .desk .secret-row { align-items: center; }
 .desk .secret-row input { height: 32px; }
 @container (max-width: 760px) { .desk .cards.three { grid-template-columns: 1fr; } }
+.desk .row > code.value { flex: none; max-width: 60%; padding: 2px 8px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--line-soft);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }

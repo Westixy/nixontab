@@ -2216,12 +2216,13 @@ fn view_assistant(d: Desk) -> impl IntoView {
             </section>
             {model.map(|m| view! {
                 <section class="model">
-                    <h2 class="section">{tr("Model")}</h2>
-                    <p class="help">{tr("Which model Baloo thinks with, and its key (kept in your vault).")}</p>
+                    <h2 class="section">{tr("Engine and model")}</h2>
+                    <p class="help">{tr("Which tool Baloo is, how it reaches the model, and its key (kept in your vault). Restart Baloo (↻ in its window) to apply.")}</p>
                     {view_module(d, m, false)}
                     <div class="row-actions">{save_button(d)}</div>
                 </section>
             })}
+            {view_engine_help(d)}
         </div>
     }
 }
@@ -2415,4 +2416,67 @@ fn view_space(d: Desk, space: String) -> impl IntoView {
         </div>
     }
     .into_any()
+}
+
+// --- Réglages › Assistant: how the engine connects -------------------------------------
+
+/// How Baloo's engine is wired, in full: what Mowgli set up, and where the
+/// rest is configured (the tool's own app). Follows the engine being edited.
+fn view_engine_help(d: Desk) -> impl IntoView {
+    let engine = move || d.config.with(|c| c["assistant"]["values"]["engine"].as_str().unwrap_or("ironclaw").to_owned());
+    let kv = |k: &'static str, v: &'static str| view! {
+        <div class="row"><div class="row-txt"><b>{k}</b></div><code class="value">{v}</code></div>
+    };
+    move || if engine() == "claude-code" {
+        view! {
+            <section class="card rows engine-help">
+                <h2>{ico("code")}{tr("How Claude Code connects")}</h2>
+                <div class="row"><div class="row-txt">
+                    <b>{tr("Through Mowgli")}</b>
+                    <small>{tr("Claude Code calls the API at llm.internal with a placeholder key; the server puts your key in (it never enters the machine). Remote Control does not work this way: it needs your Claude account.")}</small>
+                </div></div>
+                {kv(tr("Base URL"), "ANTHROPIC_BASE_URL=http://llm.internal/anthropic")}
+                {kv(tr("Key"), "ANTHROPIC_API_KEY=added-by-nixontab")}
+                <div class="row"><div class="row-txt">
+                    <b>{tr("With your Claude account")}</b>
+                    <small>{tr("Baloo starts Claude Code without those two variables (and without the traffic limit): it asks you to sign in once (/login), the session is kept in ~/.claude/. Needed for Remote Control.")}</small>
+                </div></div>
+                <div class="row"><div class="row-txt">
+                    <b>{tr("Permissions")}</b>
+                    <small>{tr("\"Bypass available\" starts it with --allow-dangerously-skip-permissions (Shift+Tab turns bypass on); \"Bypass\" with --dangerously-skip-permissions: it acts without asking, the house rules still in its CLAUDE.md. Only for a machine you can lose.")}</small>
+                </div></div>
+                <div class="row"><div class="row-txt">
+                    <b>{tr("Everything else")}</b>
+                    <small>{tr("In Claude Code itself: /model, /config, /permissions, /mcp; its files: ~/.claude/settings.json, ~/.claude.json. Baloo's character is in ~/.claude/CLAUDE.md (from ~/.session-config/).")}</small>
+                </div></div>
+            </section>
+        }.into_any()
+    } else {
+        view! {
+            <section class="card rows engine-help">
+                <h2>{ico("assistant")}{tr("How IronClaw connects")}</h2>
+                <div class="row"><div class="row-txt">
+                    <b>{tr("What Mowgli set up")}</b>
+                    <small>{tr("At the first start of the machine, IronClaw's model slot is pointed at llm.internal: the server puts your key in, it never enters the machine. Your own changes are never overwritten.")}</small>
+                </div></div>
+                {kv(tr("Provider"), "anthropic")}
+                {kv(tr("Base URL"), "http://llm.internal/anthropic")}
+                {kv(tr("Key"), "api_key_env = ANTHROPIC_API_KEY (added-by-nixontab)")}
+                {kv(tr("Model"), "claude-sonnet-5-5")}
+                {kv(tr("File"), "~/.ironclaw/reborn/config.toml  [llm.default]")}
+                <div class="row"><div class="row-txt">
+                    <b>{tr("Configure it in IronClaw")}</b>
+                    <small>{tr("Everything else (models, tools, MCP servers, routines, channels, memory) is set in IronClaw's own app: open Baloo's window, then IronClaw's Settings. To keep your key out of the machine, keep the base URL and the key variable above; another model: change the model only.")}</small>
+                </div></div>
+                <div class="row"><div class="row-txt">
+                    <b>{tr("Another provider")}</b>
+                    <small>{tr("An OpenAI-compatible model through Mowgli: base URL http://llm.internal/openai/v1 and api_key_env = OPENAI_API_KEY (its key in your vault as llm/openai).")}</small>
+                </div></div>
+                <div class="row"><div class="row-txt">
+                    <b>{tr("Start again from Mowgli's setup")}</b>
+                    <small>{tr("In a terminal: rm ~/.ironclaw/reborn/config.toml, then restart the machine.")}</small>
+                </div></div>
+            </section>
+        }.into_any()
+    }
 }

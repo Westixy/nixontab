@@ -58,6 +58,94 @@
       ]
     },
     {
+      "name": "claudeAuth",
+      "kind": "value",
+      "type": "select",
+      "label": {
+        "en": "Claude Code: who pays",
+        "fr": "Claude Code : qui paie"
+      },
+      "default": "mowgli",
+      "options": [
+        {
+          "value": "mowgli",
+          "label": {
+            "en": "Your Anthropic key, through Mowgli (the machine never sees it)",
+            "fr": "Ta clé Anthropic, via Mowgli (la machine ne la voit jamais)"
+          }
+        },
+        {
+          "value": "account",
+          "label": {
+            "en": "Your Claude account (Pro, Max, Team): sign in in Claude Code",
+            "fr": "Ton compte Claude (Pro, Max, Team) : connecte-toi dans Claude Code"
+          }
+        }
+      ],
+      "when": { "engine": "claude-code" }
+    },
+    {
+      "name": "claudePermissions",
+      "kind": "value",
+      "type": "select",
+      "label": {
+        "en": "Claude Code: permissions",
+        "fr": "Claude Code : permissions"
+      },
+      "default": "manual",
+      "options": [
+        {
+          "value": "manual",
+          "label": {
+            "en": "Ask before each action (the safe default)",
+            "fr": "Demander avant chaque action (le réglage sûr)"
+          }
+        },
+        {
+          "value": "allow",
+          "label": {
+            "en": "Bypass available, off at start (Shift+Tab turns it on)",
+            "fr": "Bypass possible, éteint au départ (Maj+Tab l'active)"
+          }
+        },
+        {
+          "value": "bypass",
+          "label": {
+            "en": "Bypass: never ask (--dangerously-skip-permissions)",
+            "fr": "Bypass : ne jamais demander (--dangerously-skip-permissions)"
+          }
+        }
+      ],
+      "when": { "engine": "claude-code" }
+    },
+    {
+      "name": "claudeRemote",
+      "kind": "value",
+      "type": "select",
+      "label": {
+        "en": "Claude Code: Remote Control",
+        "fr": "Claude Code : Remote Control"
+      },
+      "default": "off",
+      "options": [
+        {
+          "value": "off",
+          "label": {
+            "en": "Off",
+            "fr": "Désactivé"
+          }
+        },
+        {
+          "value": "on",
+          "label": {
+            "en": "On: drive it from claude.ai/code or the Claude app (your Claude account)",
+            "fr": "Activé : pilote-le depuis claude.ai/code ou l'app Claude (ton compte Claude)"
+          }
+        }
+      ],
+      "when": { "engine": "claude-code" }
+    },
+    {
       "name": "model",
       "kind": "value",
       "type": "model",
