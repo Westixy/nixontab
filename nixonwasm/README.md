@@ -6,23 +6,29 @@ on unkernel's kernel, with no JavaScript host: one WebAssembly package.
 **Verdict (2026-12-02): it runs.** NixOS boots and answers on its console
 under a pure WASI runtime, with no JavaScript: unkernel's kernel
 (asyncified, patched by `kpatch.mjs`) and a host in Rust (`host/`), merged
-into one 14.5 MB module whose only imports are WASI preview 1.
+into one 15 MB module whose imports are WASI preview 1 and wasi-threads
+(`nixonwasm.wasm`; `nixonwasm-1t.wasm`: the same without threads).
 
-- **wasmtime 45**: works, interactive: systemd at 12 s, a shell on the
-  console, `systemctl is-system-running` = running, `poweroff`.
-- **wasmer 7.1**: boots fast **with `--llvm`** (systemd at 6.7 s; its default
-  compiler, cranelift, is ~20x slower on this module), but only while stdin
-  never blocks (`< /dev/null`, a pipe with data): any read of an empty pipe
-  or TTY blocks the guest until input arrives (even O_NONBLOCK, even polled),
-  so an interactive console stalls the machine. A wasmer issue; the fix on
-  our side would be a reader thread (WASIX threads: shared memory, passive
-  data segments).
+- **wasmtime 45** (threads): works, interactive: systemd at 10 s, a shell
+  on the console, `/data` kept across runs, `poweroff`.
+- **wasmer 7.1** (threads, **`--llvm`**): works, interactive: systemd at
+  7.6 s. Its default compiler (cranelift) is ~20x slower on this module.
+  Its stdin: any read of an empty pipe or a TTY blocks every other WASI
+  call of the guest (its file table is held), so the console is read by a
+  thread of its own (wasi-threads); wasmer reads `thread-spawn`'s argument
+  as a WASIX ThreadStart (64 bytes: stack top and size), so it is one.
+- **wasmi 1.0.9** (interpreter, `nixonwasm-1t.wasm`): runs, but ~15-30x
+  slower: the kernel and initramfs in under a second, systemd at 140 s, and
+  12 minutes were not enough to reach the console (the activation's user
+  creation, in Perl, had not finished). `< /dev/null` makes it fail at /init
+  ("Unknown OS error"): give it a pipe, a file or a TTY.
 
 ```bash
-nix develop -c nixonwasm/build-wasmer.sh            # -> nixonwasm/out/w/{nixonwasm.wasm,boot/}
+nix develop -c nixonwasm/build-wasmer.sh            # -> nixonwasm/out/w/{nixonwasm.wasm,nixonwasm-1t.wasm,boot/}
 cd nixonwasm/out/w
-wasmtime run -W max-memory-size=4294967296 --dir boot::/boot nixonwasm.wasm
-wasmer run --llvm --volume boot:/boot nixonwasm.wasm < /dev/null   # boots; no console input
+wasmtime run -W threads=y,shared-memory=y,max-memory-size=4294967296 -S threads=y --dir boot::/boot nixonwasm.wasm
+wasmer run --llvm --volume boot:/boot nixonwasm.wasm
+wasmi_cli --dir boot nixonwasm-1t.wasm
 ```
 
 The JSPI-free PoC below (Node, `jspi-asyncify.mjs`) came first.
@@ -105,6 +111,14 @@ Rough sizes: steps 1–2 and the console + block device (a root shell in
   `-ENODEV`, no JIT.
 - `wasm-merge host.wasm kernel.async.wasm`: one memory, two tables; imports:
   WASI preview 1 only.
+- `tools/threadify.mjs` (wasi-threads; every thread is a new instance on the
+  same memory): the memory imported (`env.memory`) and shared; the data
+  segments passive, copied once at `_start`; the kernel's start function
+  (`__wasm_init_memory`, which clears its .bss) out of the start section and
+  run once there (in a start section it ran in every new thread, over the
+  running kernel: "BUG!"); `wasi_thread_start` sets the host's stack pointer
+  (the only mutable i32 global above the RAM) from its argument. The host
+  opens every file before the reader thread starts.
 
 Found on the way: the boot directory is under wasmer's `/` preopen
 (`--volume boot:/boot` -> `boot/…`), a link out of the volume is not

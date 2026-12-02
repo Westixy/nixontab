@@ -34,7 +34,18 @@ echo "== host"
 (cd "$here/host" && RUSTFLAGS="-C link-arg=--global-base=$((ram_mib * 1048576)) -C link-arg=--max-memory=4294967296 -C link-arg=--no-stack-first" \
   cargo build --release --target wasm32-unknown-unknown)
 cp "$here/host/target/wasm32-unknown-unknown/release/nixonwasm_host.wasm" "$out/host.wasm"
+# And one without the reader thread, for runtimes with no threads (wasmi…).
+(cd "$here/host" && RUSTFLAGS="-C link-arg=--global-base=$((ram_mib * 1048576)) -C link-arg=--max-memory=4294967296 -C link-arg=--no-stack-first" \
+  cargo build --release --target wasm32-unknown-unknown --no-default-features --target-dir target/1t)
+cp "$here/host/target/1t/wasm32-unknown-unknown/release/nixonwasm_host.wasm" "$out/host-1t.wasm"
 
 echo "== merge"
-wasm-merge --all-features "$out/host.wasm" host "$out/kernel.async.wasm" kernel -o "$out/nixonwasm.wasm"
+wasm-merge --all-features "$out/host.wasm" host "$out/kernel.async.wasm" kernel -o "$out/merged.wasm"
+
+echo "== threads (wasi-threads: shared memory, passive data, wasi_thread_start)"
+(cd "$here/tools" && [ -d node_modules/binaryen ] || npm install --ignore-scripts --no-audit --no-fund)
+node "$here/tools/threadify.mjs" "$out/merged.wasm" "$out/nixonwasm.wasm"
+
+echo "== one thread (nixonwasm-1t.wasm)"
+wasm-merge --all-features "$out/host-1t.wasm" host "$out/kernel.async.wasm" kernel -o "$out/nixonwasm-1t.wasm"
 ls -la "$out/nixonwasm.wasm"

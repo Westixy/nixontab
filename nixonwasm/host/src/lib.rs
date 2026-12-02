@@ -47,13 +47,11 @@ mod wasi {
         pub fn fd_fdstat_set_flags(fd: i32, flags: i32) -> i32;
         pub fn fd_filestat_get(fd: i32, buf: i32) -> i32;
         pub fn fd_prestat_get(fd: i32, buf: i32) -> i32;
-        pub fn fd_prestat_dir_name(fd: i32, path: i32, len: i32) -> i32;
         pub fn path_open(dirfd: i32, dirflags: i32, path: i32, len: i32, oflags: i32, rb: i64, ri: i64, fdflags: i32, fd: i32) -> i32;
         pub fn poll_oneoff(subs: i32, events: i32, n: i32, nevents: i32) -> i32;
         pub fn clock_time_get(id: i32, precision: i64, time: i32) -> i32;
         pub fn random_get(buf: i32, len: i32) -> i32;
         pub fn proc_exit(code: i32) -> !;
-        pub fn sched_yield() -> i32;
     }
 }
 
@@ -234,12 +232,13 @@ pub extern "C" fn wasm_switch_to(prev: i64, next: i64, is_new: i32, prev_dead: i
 // ---------------------------------------------------------------- boot files
 struct Files {
     dir: i32,      // the first preopened directory
-    initrd: i32,   // its fd once the kernel opened it
+    initrd: i32,   // the real file, opened at setup
+    initrd_open: bool, // the kernel has it open (its fd 4)
     initrd_pos: u64,
     cmdline: [u8; 1024],
     cmdline_len: usize,
 }
-static mut F: Files = Files { dir: -1, initrd: -1, initrd_pos: 0, cmdline: [0; 1024], cmdline_len: 0 };
+static mut F: Files = Files { dir: -1, initrd: -1, initrd_open: false, initrd_pos: 0, cmdline: [0; 1024], cmdline_len: 0 };
 #[allow(static_mut_refs)]
 fn files() -> &'static mut Files { unsafe { &mut F } }
 
@@ -317,6 +316,10 @@ fn setup() {
     let mut n = n;
     while n > 0 && (f.cmdline[n - 1] == b'\n' || f.cmdline[n - 1] == b' ') { n -= 1 }
     f.cmdline_len = n;
+    // Every file is opened here, before the stdin reader thread starts: under
+    // wasmer, a blocking read of stdin holds its file table, and a later
+    // path_open or fd_close would wait for the next keystroke.
+    f.initrd = open("initrd");
     let root = open("nixos.erofs");
     if root < 0 { log_num("[nixonwasm] nixos.erofs: errno ", unsafe { LAST_ERR } as u64); die("no nixos.erofs in the boot directory") }
     unsafe { DISKS[0] = Disk { fd: root, size: size_of(root), rw: false } }
@@ -328,9 +331,26 @@ fn setup() {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _start() {
-    setup();
-    // The console never blocks the machine (see pump_stdin).
-    if unsafe { wasi::fd_fdstat_set_flags(0, 4) } != ESUCCESS { unsafe { STDIN_NB = false } }
+    // The console's input: a thread of its own reads stdin, blocking (wasi-threads);
+    // without threads, a non-blocking stdin, else a zero-timeout poll before each read.
+    setup(); // (every file opened first: see setup)
+    let stack = grow(READER_STACK);
+    // The start argument: a WASIX ThreadStart (64 bytes, wasm32) at the top of the
+    // thread's stack, which wasmer reads (stack_upper , stack_size );
+    // wasmtime passes it as it is. wasi_thread_start makes it the stack pointer.
+    let ts = stack + READER_STACK - 64;
+    unsafe {
+        for i in (0..64).step_by(4) { wr32(ts + i, 0) }
+        wr32(ts, ts as u32);
+        wr32(ts + 56, (READER_STACK - 64) as u32);
+    }
+    #[cfg(feature = "threads")]
+    let tid = unsafe { threads::thread_spawn(ts as i32) };
+    #[cfg(not(feature = "threads"))]
+    let tid = { let _ = ts; -1 };
+    if tid > 0 { unsafe { READER_ON = true } }
+    else if unsafe { wasi::fd_fdstat_set_flags(0, 4) } != ESUCCESS { unsafe { STDIN_NB = false } }
+    if DEBUG { log_num("[nixonwasm] stdin reader thread: ", tid as u64); }
     log("[nixonwasm] booting the kernel (unkernel, interpreted, one CPU)\n");
     run()
 }
@@ -414,6 +434,71 @@ fn stat_tick() {
 }
 
 // ---- the console's input
+// With threads: the reader thread (nixonwasm_thread_main) appends to RING,
+// this thread takes from it (single producer, single consumer; volatile
+// accesses on the shared memory).
+const RING_SIZE: usize = 65536;
+const READER_STACK: usize = 256 * 1024;
+static mut RING: [u8; RING_SIZE] = [0; RING_SIZE];
+static mut RING_HEAD: usize = 0; // bytes written (by the reader)
+static mut RING_TAIL: usize = 0; // bytes taken (here)
+static mut READER_ON: bool = false;
+static mut READER_EOF: bool = false;
+
+#[cfg(feature = "threads")]
+mod threads {
+    #[link(wasm_import_module = "wasi")]
+    unsafe extern "C" {
+        #[link_name = "thread-spawn"]
+        pub fn thread_spawn(start_arg: i32) -> i32;
+    }
+}
+
+#[allow(static_mut_refs)]
+fn pump_ring() -> bool {
+    unsafe {
+        let head = ptr::read_volatile(&raw const RING_HEAD);
+        let tail = RING_TAIL;
+        if head == tail {
+            if ptr::read_volatile(&raw const READER_EOF) { STDIN_EOF = true }
+            return false;
+        }
+        let n = (head - tail).min(INBUF.len());
+        for i in 0..n { INBUF[i] = ptr::read_volatile(&raw const RING[(tail + i) % RING_SIZE]) }
+        ptr::write_volatile(&raw mut RING_TAIL, tail + n);
+        IN_POS = 0;
+        IN_LEN = n;
+    }
+    raise_irq(IRQ_CONSOLE);
+    true
+}
+
+#[cfg(feature = "threads")]
+/// The stdin reader thread (wasi_thread_start, added by threadify.mjs, sets
+/// its stack, then calls this): blocking reads into RING until EOF.
+#[unsafe(no_mangle)]
+#[allow(static_mut_refs)]
+pub extern "C" fn nixonwasm_thread_main(_tid: i32, _arg: i32) {
+    let mut buf = [0u8; 1024];
+    loop {
+        let iov = [buf.as_mut_ptr() as u32, buf.len() as u32];
+        let mut n = 0u32;
+        let r = unsafe { wasi::fd_read(0, iov.as_ptr() as i32, 1, &mut n as *mut u32 as i32) };
+        if r != ESUCCESS || n == 0 {
+            unsafe { ptr::write_volatile(&raw mut READER_EOF, true) };
+            return;
+        }
+        for &b in &buf[..n as usize] {
+            unsafe {
+                let head = RING_HEAD;
+                while head - ptr::read_volatile(&raw const RING_TAIL) >= RING_SIZE { sleep_ns(10_000_000) }
+                ptr::write_volatile(&raw mut RING[head % RING_SIZE], b);
+                ptr::write_volatile(&raw mut RING_HEAD, head + 1);
+            }
+        }
+    }
+}
+
 // stdin is never polled nor read blocking: wasmer answers a poll on an
 // empty pipe with a blocking read on one of its worker threads, and the
 // guest's next WASI calls wait behind it (the boot stalled ~2 minutes).
@@ -451,6 +536,7 @@ fn stdin_ready() -> bool {
 fn pump_stdin() -> bool {
     unsafe {
         if IN_POS < IN_LEN { return true }
+        if READER_ON { return pump_ring() }
         if STDIN_EOF { return false }
         if !STDIN_NB && !stdin_ready() { return false }
         let iov = [INBUF.as_mut_ptr() as u32, INBUF.len() as u32];
@@ -487,7 +573,7 @@ pub extern "C" fn k_fd_read(fd: i32, iovs: i32, n: i32, nread: i32) -> i32 {
             }
             ESUCCESS
         }
-        K_INITRD if f.initrd >= 0 => {
+        K_INITRD if f.initrd_open => {
             let mut total = 0u32;
             for i in 0..n as usize {
                 let (p, len) = unsafe { (rd32(iovs as usize + 8 * i) as usize, rd32(iovs as usize + 8 * i + 4) as usize) };
@@ -509,9 +595,8 @@ pub extern "C" fn k_fd_read(fd: i32, iovs: i32, n: i32, nread: i32) -> i32 {
 #[unsafe(export_name = "kw_wasi_fd_close")]
 pub extern "C" fn k_fd_close(fd: i32) -> i32 {
     let f = files();
-    if fd == K_INITRD && f.initrd >= 0 {
-        unsafe { wasi::fd_close(f.initrd) };
-        f.initrd = -1;
+    if fd == K_INITRD && f.initrd_open {
+        f.initrd_open = false; // (the real file stays open: see setup)
         return ESUCCESS;
     }
     EBADF
@@ -525,7 +610,7 @@ pub extern "C" fn k_fd_filestat_get(fd: i32, buf: i32) -> i32 {
     let (ty, size) = match fd {
         0..=2 => (2u8, 0u64), // character device
         K_DIR => (3, 0),      // directory
-        K_INITRD if f.initrd >= 0 => (4, size_of(f.initrd)),
+        K_INITRD if f.initrd_open => (4, size_of(f.initrd)),
         _ => return EBADF,
     };
     unsafe {
@@ -556,10 +641,8 @@ pub extern "C" fn k_path_open(dirfd: i32, _df: i32, path: i32, len: i32, oflags:
     while let [b'.', b'/', rest @ ..] | [b'/', rest @ ..] = name { name = rest }
     if name != b"initrd" { return ENOENT }
     if oflags & 2 != 0 { return ENOTDIR }
-    let fd = open("initrd");
-    if fd < 0 { return ENOENT }
-    if f.initrd >= 0 { unsafe { wasi::fd_close(f.initrd) }; }
-    f.initrd = fd;
+    if f.initrd < 0 { return ENOENT }
+    f.initrd_open = true;
     f.initrd_pos = 0;
     unsafe { wr32(opened as usize, K_INITRD as u32) };
     ESUCCESS

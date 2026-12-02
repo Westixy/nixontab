@@ -17,3 +17,8 @@ debug = false
 
 [profile.dev]
 panic = "abort"
+
+[features]
+default = ["threads"]
+# The console's reader thread (wasi-threads). Without: one thread, stdin read non-blocking or after a poll.
+threads = []

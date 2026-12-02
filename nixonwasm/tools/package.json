@@ -1,0 +1,7 @@
+{
+  "name": "nixonwasm-tools",
+  "private": true,
+  "type": "module",
+  "description": "nixonwasm build tools: binaryen.js for the threads transform",
+  "dependencies": { "binaryen": "132.0.0" }
+}

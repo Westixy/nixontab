@@ -1,6 +1,6 @@
 # nixonwasm: NixOS in `wasmer run` (PoC)
 
-**Status:** partial (2026-12-02: NixOS boots, runs its console and keeps /data under wasmtime, no JS; wasmer boots with --llvm but its stdin blocks the guest)
+**Status:** partial (2026-12-02: NixOS boots, runs its console and keeps /data with no JS: wasmtime and wasmer --llvm with a stdin reader thread; wasmi runs but too slowly to reach the console; no network, one CPU)
 **Code:** `nixonwasm/` (`host/`, `kpatch.mjs`, `build-wasmer.sh`; the PoC `build.sh`, `jspi-asyncify.mjs`; `README.md`), `tests/boot.mjs` (`JIT=0`)
 
 ## Index
