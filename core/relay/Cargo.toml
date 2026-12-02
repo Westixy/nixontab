@@ -1,0 +1,28 @@
+[package]
+name = "nixontab-relay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "nixontab: WISP relay for unkernel's network (the VM's TCP connections over a WebSocket), with an egress policy; and a small server for a bare NixOS in a tab"
+
+[lib]
+name = "nixontab_relay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nixontab-relay"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "signal"] }
+clap = { version = "=4.6.7", features = ["derive", "env"] }
+futures-util = "0.3.34"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+bytes = "1"
+ipnet = "2"
+
+[profile.release]
+lto = true

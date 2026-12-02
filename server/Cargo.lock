@@ -1544,6 +1544,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nixontab-relay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "clap",
+ "futures-util",
+ "ipnet",
+ "tokio",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "nixontabd"
 version = "0.1.0"
 dependencies = [
@@ -1560,6 +1575,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
+ "nixontab-relay",
  "rand 0.10.4",
  "regex",
  "reqwest",

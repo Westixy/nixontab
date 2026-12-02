@@ -10,8 +10,9 @@ let
   kwbox = "/usr/bin/kwbox"; # unkernel's tools, from its kw layer (static aarch64)
 in
 {
-  # The lean base: what every machine has. What modules bring (secrets, mail,
-  # the agents' CLIs…) is in full.nix (doc/functionnalities/lean-image.md).
+  # What every machine has: NixOS run by unkernel, its host services (kwtty,
+  # the console), the user, Nix. A distribution adds its own modules (Mowgli:
+  # its nix/mowgli.nix, full.nix).
   imports = [ ./guest-etc.nix ./persist.nix ./prompt.nix ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
@@ -22,26 +23,13 @@ in
   # store cache: kw-init, before stage 2 (persist.nix).
 
   # --- Network: unkernel's NIC, DHCP from its user-mode stack (10.0.2.0/24).
-  # TCP goes out through nixontabd's WISP relay (browser) or host sockets (Bun).
-  networking.hostName = "nixontab";
+  # TCP goes out through a WISP relay (browser: relay/) or host sockets (Bun).
+  networking.hostName = lib.mkDefault "nixontab";
   networking.useNetworkd = true;
   networking.useDHCP = true;
   networking.useHostResolvConf = false; # isContainer's default; we have our own DNS
   networking.firewall.enable = false;
   networking.enableIPv6 = false; # unkernel's network has no IPv6
-
-  # The LLM endpoint: nixontabd answers it over the page's WISP connection
-  # and adds the user's key (server/src/llm.rs). The guest never holds it.
-  networking.hosts."192.0.2.80" = [ "llm.internal" ];
-  environment.variables = {
-    ANTHROPIC_BASE_URL = "http://llm.internal/anthropic";
-    ANTHROPIC_API_KEY = "added-by-nixontab";
-    OPENAI_BASE_URL = "http://llm.internal/openai/v1";
-    OPENAI_API_KEY = "added-by-nixontab";
-    # Claude Code (full.nix): the image is its version; nothing else leaves but the API.
-    DISABLE_AUTOUPDATER = "1";
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
-  };
 
   # ASLR entropy read from the NixOS kernel's config, not unkernel's: its
   # vm.mmap_rnd_bits=33 is out of range there and systemd-sysctl fails.
@@ -104,7 +92,7 @@ in
   users.users.user = {
     isNormalUser = true;
     uid = 1000;
-    description = "nixontab user";
+    description = lib.mkDefault "nixontab user";
     extraGroups = [ "wheel" ];
     initialHashedPassword = "";
   };
@@ -113,12 +101,6 @@ in
   users.users.root.initialHashedPassword = "";
   # Lean: nothing besides NixOS's essentials and Nix (no perl, rsync,
   # strace, man pages, command-not-found).
-  # "My secrets" as environment variables (ui/src/customsecrets.ts): written by
-  # the page at each session start, sourced by every login shell.
-  environment.extraInit = ''
-    if [ -r /run/nixontab/user-env ]; then . /run/nixontab/user-env; fi
-  '';
-
   environment.defaultPackages = lib.mkDefault [ ];
   documentation.man.enable = false;
   documentation.info.enable = false;
@@ -128,7 +110,7 @@ in
   # Images are built outside and swapped, never switched in place: no
   # nixos-rebuild (Python), no switch-to-configuration (Perl); no image import
   # service (GnuPG); no copy of nixpkgs for the registry (`nix shell nixpkgs#…`
-  # fetches it the first time). full.nix brings them back.
+  # fetches it the first time). A distribution can bring them back (Mowgli: full.nix).
   system.disableInstallerTools = lib.mkDefault true;
   system.switch.enable = lib.mkDefault false;
   nixpkgs.flake.setNixPath = lib.mkDefault false;

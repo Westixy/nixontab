@@ -230,7 +230,7 @@ export function mountBaloo(body: HTMLElement, ctx: BalooCtx, initial: Engine): v
   const mountClaude = async (mine: number) => {
     setState('starting')
     panel('wait', t.startClaude)
-    const { mountTerminal } = await import('./term')
+    const { mountTerminal } = await import('@nixontab/web/term')
     if (mine !== run) return
     stage.innerHTML = ''
     const box = el('div', 'bl-term-box')

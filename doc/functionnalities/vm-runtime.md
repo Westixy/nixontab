@@ -1,7 +1,7 @@
 # VM runtime
 
 **Status:** working
-**Code:** `ui/src/vm.ts`, `nix/unkernel.nix`, `nix/site.nix`, `tests/boot.mjs`
+**Code:** `core/web/src/vm.ts` (nixontab), `ui/src/vm.ts` (Mowgli's wrapper: vault, vsock services), `core/nix/unkernel.nix`, `nix/site.nix`, `tests/boot.mjs`
 
 ## Index
 <!-- index -->
@@ -31,7 +31,7 @@ exec/spawn (kwtty over vsock) and vsock ports of its own.
 
 ### Loading
 
-`nix/unkernel.nix` packages the npm release (no dependencies); the site serves
+`core/nix/unkernel.nix` packages the npm release (no dependencies); the site serves
 it at `/vendor/unkernel`. The page imports `dist/web.mjs` at runtime (not
 bundled); Bun/Node import `dist/node.mjs`. `checkSupport()` must pass
 (WebAssembly, JSPI; memory64 is optional).

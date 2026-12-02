@@ -1,8 +1,14 @@
 {
-  description = "nixontab: NixOS in a browser tab (unkernel)";
+  description = "Mowgli: a workspace where the user lives among their agents, on nixontab (NixOS in a browser tab)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # nixontab: Linux on pure WebAssembly (the VM, the bare guest, the WISP
+    # relay). In this repository for now (core/); its own repository later.
+    nixontab = {
+      url = "path:./core";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # Rig needs rustc >= 1.97.1; nixos-26.05 ships 1.95.
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
@@ -10,7 +16,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, rust-overlay }:
+  outputs = { self, nixpkgs, nixontab, rust-overlay }:
     let
       inherit (nixpkgs) lib;
       system = "x86_64-linux";
@@ -19,27 +25,29 @@
         targets = [ "wasm32-unknown-unknown" ];
       };
 
-      # The guest's own flake, shipped to /etc/nixos (same layout as this repo,
-      # nixpkgs pinned to the same revision).
+      # The guest's own flake, shipped to /etc/nixos: nixontab's guest in
+      # nix/nixontab/, Mowgli's modules in nix/ (nixpkgs pinned to the same revision).
       guestFlake = pkgs.runCommand "nixontab-etc-nixos" { } ''
-        mkdir -p $out/nix
-        cp ${./nix/guest.nix} $out/nix/guest.nix
-        cp ${./nix/guest-etc.nix} $out/nix/guest-etc.nix
-        cp ${./nix/persist.nix} $out/nix/persist.nix
+        mkdir -p $out/nix/nixontab
+        for f in guest.nix guest-etc.nix persist.nix prompt.nix prompt.bash; do
+          cp ${nixontab}/nix/$f $out/nix/nixontab/$f
+        done
+        cp ${./nix/mowgli.nix} $out/nix/mowgli.nix
+        cp ${./nix/motd.bash} $out/nix/motd.bash
         cp ${./nix/secrets.nix} $out/nix/secrets.nix
         cp ${./nix/ironclaw.nix} $out/nix/ironclaw.nix
         cp ${./nix/full.nix} $out/nix/full.nix
         cat > $out/flake.nix <<'EOF'
         {
-          description = "nixontab guest: this machine's configuration";
+          description = "Mowgli guest: this machine's configuration";
           inputs.nixpkgs.url = "github:NixOS/nixpkgs/${nixpkgs.rev}";
           outputs = { nixpkgs, ... }: {
             nixosConfigurations.nixontab = nixpkgs.lib.nixosSystem {
-              modules = [ ./nix/full.nix ];
+              modules = [ ./nix/nixontab/guest.nix ./nix/full.nix ];
             };
             # The lean machine (no module enabled): NixOS's essentials and Nix.
             nixosConfigurations.lean = nixpkgs.lib.nixosSystem {
-              modules = [ ./nix/guest.nix ];
+              modules = [ ./nix/nixontab/guest.nix ./nix/mowgli.nix ];
             };
           };
         }
@@ -47,14 +55,16 @@
       '';
 
       # The full machine (modules enabled) and the lean one (none): lean-image.md.
+      # Both are nixontab's bare guest plus Mowgli's modules.
       guest = nixpkgs.lib.nixosSystem {
-        modules = [ ./nix/full.nix { nixontab.configSource = guestFlake; } ];
+        modules = [ nixontab.nixosModules.guest ./nix/full.nix { nixontab.configSource = guestFlake; } ];
       };
       guestLean = nixpkgs.lib.nixosSystem {
-        modules = [ ./nix/guest.nix { nixontab.configSource = guestFlake; } ];
+        modules = [ nixontab.nixosModules.guest ./nix/mowgli.nix { nixontab.configSource = guestFlake; } ];
       };
       toplevel = guest.config.system.build.toplevel;
       wasmCrate = pkgs.callPackage ./nix/wasm-crate.nix { inherit rustToolchain; };
+      mkImage = nixontab.lib.mkImage pkgs;
     in
     {
       nixosConfigurations.guest = guest;
@@ -62,25 +72,27 @@
 
       packages.${system} = rec {
         inherit toplevel;
-        unkernel = pkgs.callPackage ./nix/unkernel.nix { };
+        inherit (nixontab.packages.${system}) unkernel;
         # aarch64 derivations (the image's /bin/sh) build here through binfmt,
         # or come from the cache.
-        image = pkgs.callPackage ./nix/image.nix { nixos = guest; };
-        image-lean = pkgs.callPackage ./nix/image.nix { nixos = guestLean; };
+        image = mkImage guest;
+        image-lean = mkImage guestLean;
         # Test fixture (tests/session.mjs): the next release of the image, one
         # more package, booted on a data disk the current one wrote.
-        image-next = pkgs.callPackage ./nix/image.nix {
-          nixos = guest.extendModules {
-            modules = [ ({ pkgs, ... }: { environment.systemPackages = [ pkgs.jq ]; }) ];
-          };
-        };
+        image-next = mkImage (guest.extendModules {
+          modules = [ ({ pkgs, ... }: { environment.systemPackages = [ pkgs.jq ]; }) ];
+        });
         agent = wasmCrate { pname = "nixontab-agent"; src = ./agent; wasmName = "nixontab_agent"; };
         shell = wasmCrate { pname = "nixontab-shell"; src = ./shell; wasmName = "nixontab_shell"; };
-        ui = pkgs.callPackage ./nix/ui.nix { };
-        server = pkgs.callPackage ./nix/server.nix { };
+        ui = pkgs.callPackage ./nix/ui.nix { inherit nixontab; };
+        server = pkgs.callPackage ./nix/server.nix { inherit nixontab; };
         # Statically linked (rustls): copied to a host without Nix (deploy/redeploy.sh).
-        server-static = pkgs.pkgsStatic.callPackage ./nix/server.nix { };
-        site = pkgs.callPackage ./nix/site.nix { inherit unkernel image agent shell ui; imageLean = image-lean; };
+        server-static = pkgs.pkgsStatic.callPackage ./nix/server.nix { inherit nixontab; };
+        site = pkgs.callPackage ./nix/site.nix {
+          inherit unkernel image agent shell ui;
+          imageLean = image-lean;
+          inherit (nixontab.lib) manifest;
+        };
         default = site;
       };
 

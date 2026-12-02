@@ -1,7 +1,7 @@
 # LLM endpoint
 
 **Status:** working
-**Code:** `server/src/llm.rs`, `server/src/wisp.rs` (`llm.internal`), `nix/guest.nix` (hosts, env), `ui/src/vault.ts` (`llmGrant`), `ui/src/vm.ts`
+**Code:** `server/src/llm.rs`, `core/relay/src/wisp.rs` (`llm.internal`), `core/nix/guest.nix` (hosts, env), `ui/src/vault.ts` (`llmGrant`), `ui/src/vm.ts`
 
 ## Index
 <!-- index -->

@@ -19,8 +19,12 @@ Status: **working** (implemented and tested), **partial** (works, with gaps
 listed on the page), **in progress** (a multi-step plan, some steps done),
 **planned** (designed, not implemented).
 
-**Open work (as of 2026-12-01, tree committed):**
+**Open work (as of 2026-12-02):**
 
+- **Repository split** (decided 2026-12-02): nixontab, the Linux-on-wasm
+  core, is self-contained in `core/` (a flake input of Mowgli); left: commit,
+  move the core's tests, extract it to its own repository
+  ([repo-split.md](repo-split.md)).
 - **Rename to Mowgli** (decided 2026-12-01): done in the interface (the bar,
   the Bureau, the onboarding) and the module namespace (`mowgli/*`); left:
   the code, binaries (`nixontabd`), flake, browser keys (`nixontab.*`) and
@@ -63,6 +67,7 @@ rationalised, real spaces): [ux-overhaul.md](ux-overhaul.md).
 
 | Functionality | Status | Page | In one line |
 |---|---|---|---|
+| Repository split | in progress | [repo-split.md](repo-split.md) | nixontab (Linux on wasm: core/) and Mowgli (the webAgent distribution) become two repositories |
 | Guest system | working | [guest-system.md](guest-system.md) | NixOS aarch64 as an unkernel distro image (erofs), its unkernel glue, the user |
 | VM runtime | working | [vm-runtime.md](vm-runtime.md) | unkernel in the page (worker, SMP) or under Bun/Node: devices, exec, ptys |
 | Boot menu | working | [boot-menu.md](boot-menu.md) | Splash and boot-loader-like menu: resume/boot, machine, disk, key, interface |

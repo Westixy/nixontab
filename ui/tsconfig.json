@@ -9,7 +9,11 @@
     "checkJs": false,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "@nixontab/web/*": ["../.nixontab/web/src/*"],
+      "@xterm/*": ["./node_modules/@xterm/*"]
+    }
   },
-  "include": ["src"]
+  "include": ["src", "../.nixontab/web/src"]
 }

@@ -1,0 +1,48 @@
+import { defineConfig, type Plugin } from 'vite'
+import fs from 'node:fs'
+import path from 'node:path'
+
+// The demo page (demo/): a bare NixOS in a tab. unkernel and the guest image
+// are not bundled: in production they sit next to it (nix/site.nix); in dev
+// they are served from a built site (NIXONTAB_SITE, default ../result), with
+// Range requests (the image is read lazily).
+const site = process.env.NIXONTAB_SITE ?? path.resolve(import.meta.dirname, '../result')
+const RUNTIME = ['/vendor/', '/guest/']
+const TYPES: Record<string, string> = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' }
+// Cross-origin isolation: shared memory for the kernel's CPUs.
+const ISOLATION = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' }
+
+function serveRuntimeAssets(): Plugin {
+  return {
+    name: 'nixontab-runtime-assets',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? '').split('?')[0]
+        if (!RUNTIME.some((p) => url.startsWith(p))) return next()
+        const file = path.join(site, decodeURIComponent(url))
+        if (!file.startsWith(site) || !fs.existsSync(file)) { res.statusCode = 404; return res.end() }
+        const size = fs.statSync(file).size
+        res.setHeader('Content-Type', TYPES[path.extname(file)] ?? 'application/octet-stream')
+        res.setHeader('Accept-Ranges', 'bytes')
+        const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+        if (!m) { res.setHeader('Content-Length', size); return fs.createReadStream(file).pipe(res) }
+        const start = m[1] ? Number(m[1]) : size - Number(m[2])
+        const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1
+        if (start > end || start >= size) { res.statusCode = 416; res.setHeader('Content-Range', `bytes */${size}`); return res.end() }
+        res.statusCode = 206
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
+        res.setHeader('Content-Length', end - start + 1)
+        fs.createReadStream(file, { start, end }).pipe(res)
+      })
+    }
+  }
+}
+
+export default defineConfig({
+  root: 'demo',
+  build: { target: 'esnext', outDir: '../dist', emptyOutDir: true, chunkSizeWarningLimit: 2000 },
+  plugins: [serveRuntimeAssets()],
+  server: { port: 5174, host: '127.0.0.1', headers: ISOLATION },
+  preview: { headers: ISOLATION }
+})

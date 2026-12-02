@@ -1,4 +1,4 @@
-# nixontab's bash prompt: a small home-made powerline (nix/prompt.nix).
+# nixontab's bash prompt: a small home-made powerline (prompt.nix).
 #
 #   ✘ 1  ~/projects/site  ⎇ main  ❄ nix-shell  ❯
 #

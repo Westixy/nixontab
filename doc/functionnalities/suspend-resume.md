@@ -1,7 +1,7 @@
 # Suspend and resume
 
 **Status:** working
-**Code:** `ui/src/session.ts`, `ui/src/vm.ts` (restore, `autoSave`), `shell/src/splash.rs` (resume entry)
+**Code:** `core/web/src/session.ts`, `core/web/src/vm.ts` (restore, `autoSave`), `ui/src/vm.ts` (encrypted to the vault: `SessionCrypto`), `shell/src/splash.rs` (resume entry)
 
 ## Index
 <!-- index -->

@@ -55,7 +55,7 @@ own and the server pointed at a site that contains it.
 | The Leptos components (splash, Bureau, agent view) | `shell/` | `nix build .#shell` (wasm32 + wasm-bindgen; or `cargo build --release --target wasm32-unknown-unknown` in the dev shell, then `wasm-bindgen --target web`) |
 | The page's agent (Rig, wasm) | `agent/` | `nix build .#agent` |
 | The server | `server/` | `cd server && cargo build` (`target/debug/nixontabd`), `cargo test` |
-| The guest (NixOS) | `nix/guest.nix`, `nix/full.nix`, `nix/persist.nix`, `nix/secrets.nix`… | `nix build .#image` / `.#image-lean` |
+| The guest (NixOS) | `core/nix/guest.nix`, `nix/full.nix`, `core/nix/persist.nix`, `nix/secrets.nix`… | `nix build .#image` / `.#image-lean` |
 | Module manifests | `ui/public/modules/` | part of the UI bundle and read by nixontabd at start (restart it) |
 | Everything | | `nix build .#site` → `result/` |
 
@@ -168,7 +168,7 @@ A test deployment runs on a VPS (described generically; details in
 | **unkernel** | Linux compiled to WebAssembly with a JIT-compiled aarch64 CPU, from npm; runs the guest in the page (a worker per CPU) or under Node/Bun ([vm-runtime.md](functionnalities/vm-runtime.md)) |
 | **guest** | the NixOS (aarch64) system inside unkernel; its image is an **erofs** file read lazily over HTTP |
 | **lean / full image** | the guest without / with the modules' packages; a user with no module boots the lean one ([lean-image.md](functionnalities/lean-image.md)) |
-| **kw-init**, **kwtty**, **kwbox** | unkernel's glue in the guest: `kw-init` mounts the user's state and starts NixOS (nix/persist.nix); `kwtty` (`kwbox tty serve`) serves the page's `exec()` and terminals over vsock; `kwbox` is unkernel's own tool in the guest |
+| **kw-init**, **kwtty**, **kwbox** | unkernel's glue in the guest: `kw-init` mounts the user's state and starts NixOS (core/nix/persist.nix); `kwtty` (`kwbox tty serve`) serves the page's `exec()` and terminals over vsock; `kwbox` is unkernel's own tool in the guest |
 | **OPFS** | the browser's Origin Private File System: holds the guest's data disk and the saved (suspended) session |
 | **WISP** | a protocol multiplexing TCP connections over one WebSocket: the guest's network goes through nixontabd's `/wisp/` ([network-wisp.md](functionnalities/network-wisp.md)) |
 | **`llm.internal`** | a host the guest reaches through WISP: an LLM API with the user's key added by the server, never in the VM ([llm-endpoint.md](functionnalities/llm-endpoint.md)) |

@@ -1,7 +1,7 @@
 # Guest system
 
 **Status:** working
-**Code:** `nix/guest.nix`, `nix/image.nix`, `nix/guest-etc.nix`, `flake.nix` (`toplevel`, `image`, `image-next`)
+**Code:** `core/nix/guest.nix`, `core/nix/image.nix`, `core/nix/guest-etc.nix`, `core/flake.nix` (`nixosModules.guest`, `lib.mkImage`), `nix/mowgli.nix`, `flake.nix` (`toplevel`, `image`, `image-next`)
 
 ## Index
 <!-- index -->
@@ -31,7 +31,7 @@ sudo). Its own flake is copied to `/etc/nixos` on first boot.
 
 ### The image
 
-`nix/image.nix` takes the evaluated NixOS system and makes the erofs image:
+`core/nix/image.nix` takes the evaluated NixOS system and makes the erofs image:
 
 - the closure of the toplevel, `kwInit` (persistence.md) and the
   interactive bash, copied to `root/nix/store`; `root/nix-path-registration`

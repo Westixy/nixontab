@@ -1,7 +1,7 @@
 # Server (nixontabd)
 
 **Status:** working (single process, state on local disk; no TLS of its own: put it behind a reverse proxy)
-**Code:** `server/src/main.rs` (CLI `Args` L36, `AppState` L76, the router L124, `wisp_upgrade` L163, `create_user` L174), `server/src/api.rs` (the `/api` router L44), `server/src/relay.rs` (LLM relay), `server/src/secrets.rs` (the store), `server/src/settings.rs`, `server/src/catalog.rs`, `server/src/llm.rs`, `server/src/github.rs`, `server/src/proxy.rs`, `server/src/wisp.rs`, `server/src/policy.rs`, `nix/server.nix` (the package)
+**Code:** `server/src/main.rs` (CLI `Args` L36, `AppState` L76, the router L124, `wisp_upgrade` L163, `create_user` L174), `server/src/api.rs` (the `/api` router L44), `server/src/relay.rs` (LLM relay), `server/src/secrets.rs` (the store), `server/src/settings.rs`, `server/src/catalog.rs`, `server/src/llm.rs`, `server/src/github.rs`, `server/src/proxy.rs`, `core/relay/src/wisp.rs`, `core/relay/src/policy.rs`, `nix/server.nix` (the package)
 
 ## Index
 <!-- index -->

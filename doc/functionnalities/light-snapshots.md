@@ -1,7 +1,7 @@
 # Light snapshots (what matters only)
 
 **Status:** planned (design, 2026-12-01; the user's README TODO)
-**Code:** none yet; next to `ui/src/session.ts` (today's snapshots) and `nix/persist.nix` (the data disk)
+**Code:** none yet; next to `core/web/src/session.ts` (today's snapshots) and `core/nix/persist.nix` (the data disk)
 
 ## Index
 <!-- index -->

@@ -1,4 +1,4 @@
-# nixontab's message of the day (nix/prompt.nix): shown once when a terminal
+# nixontab's message of the day (nix/mowgli.nix): shown once when a terminal
 # opens (an interactive login bash), not in subshells nor in the agents' exec.
 # Pure bash, files read with builtins (the CPU is slow).
 # Off: NIXONTAB_MOTD=off, or `touch ~/.hushlogin`.

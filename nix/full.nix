@@ -1,11 +1,11 @@
-# The full guest: the lean base (guest.nix) plus what modules bring: the
+# The full guest: the lean base (nixontab's guest + mowgli.nix) plus what modules bring: the
 # guest secrets and the SSH agent (secrets.nix: himalaya for mail), the
 # usual tools, Claude Code and IronClaw. Until images are built per user from
 # their modules, a user with any module enabled gets this one; a user with
 # none gets the lean base (doc/functionnalities/lean-image.md).
 { lib, pkgs, ... }:
 {
-  imports = [ ./guest.nix ./secrets.nix ./ironclaw.nix ];
+  imports = [ ./mowgli.nix ./secrets.nix ./ironclaw.nix ];
 
   environment.systemPackages = with pkgs; [ git vim htop curl claude-code ];
   # As before the lean base: nixos-rebuild, the switch script, nixpkgs in the

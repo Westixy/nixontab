@@ -14,14 +14,14 @@ mod catalog;
 mod github;
 mod limits;
 mod llm;
-mod policy;
 mod proxy;
 mod relay;
 mod secrets;
 mod settings;
-mod wisp;
 
 use std::net::SocketAddr;
+
+use nixontab_relay::{policy, wisp};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -232,7 +232,8 @@ async fn wisp_upgrade(
     let Some(guard) = state.limits.wisp_open(grant.user_id()) else {
         return limits::too_many("network connections (close another tab)");
     };
-    let session = wisp::Session { egress: state.egress.clone(), llm: Some((grant, state.http.clone())) };
+    let internal: Arc<dyn wisp::Internal> = Arc::new(llm::Internal { grant, http: state.http.clone() });
+    let session = wisp::Session { egress: state.egress.clone(), internal: Some(internal) };
     ws.on_upgrade(move |socket| async move {
         wisp::serve(socket, session).await;
         drop(guard);

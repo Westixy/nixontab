@@ -1,6 +1,6 @@
 //! The VM's LLM endpoint: the guest calls `http://llm.internal/<provider>/…`
 //! and never holds the API key. `llm.internal` is LLM_ADDR in the guest's
-//! /etc/hosts (nix/guest.nix); its TCP connections go out over the page's
+//! /etc/hosts (core/nix/guest.nix); its TCP connections go out over the page's
 //! WISP connection, which carries a grant (`/wisp/?grant=…`), and land here
 //! instead of on the network: we add the user's key and forward.
 //!
@@ -199,6 +199,31 @@ async fn handle(req: hyper::Request<Incoming>, grant: Arc<Grant>, client: reqwes
     // Streamed back as it comes (server-sent events).
     let stream = resp.bytes_stream().map_ok(Frame::data).map_err(std::io::Error::other);
     Ok(out.body(BodyExt::boxed(StreamBody::new(stream))).unwrap())
+}
+
+
+/// `llm.internal` for nixontab's WISP relay: port 80 served here with the
+/// session's grant, any other port refused; every other host is not ours.
+pub struct Internal {
+    pub grant: Arc<Grant>,
+    pub http: reqwest::Client,
+}
+
+impl nixontab_relay::wisp::Internal for Internal {
+    fn route(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Option<Option<Box<dyn FnOnce(tokio::io::DuplexStream) -> nixontab_relay::wisp::Serving + Send>>> {
+        if host != LLM_ADDR {
+            return None;
+        }
+        if port != 80 {
+            return Some(None);
+        }
+        let (grant, http) = (self.grant.clone(), self.http.clone());
+        Some(Some(Box::new(move |io| Box::pin(serve(io, grant, http)))))
+    }
 }
 
 /// Serve one guest TCP connection to llm.internal:80 (HTTP/1.1).

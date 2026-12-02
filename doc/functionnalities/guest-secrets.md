@@ -83,7 +83,7 @@ The user's own secrets **in the machine**, as they ask for them (the README's
     user, 0700) if missing;
   - the variables: `/run/nixontab/user-env` (tmpfs, 0600, user's), `export
     NAME='value'` lines (any value, newlines included), sourced by every
-    login shell (`environment.extraInit`, nix/guest.nix);
+    login shell (`environment.extraInit`, core/nix/guest.nix);
   - an entry removed or the module turned off: the files written before
     (listed in `/run/nixontab/custom-files`, root's) are deleted.
 - **Checks** (the server, server/src/catalog.rs `file-path`, and the Bureau):

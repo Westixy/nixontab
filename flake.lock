@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "nixontab": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "path": "./core",
+        "type": "path"
+      },
+      "original": {
+        "path": "./core",
+        "type": "path"
+      },
+      "parent": []
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795963614,
@@ -18,6 +34,7 @@
     },
     "root": {
       "inputs": {
+        "nixontab": "nixontab",
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay"
       }

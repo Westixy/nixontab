@@ -20,15 +20,26 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
-use crate::llm::{self, Grant};
 use crate::policy::Egress;
 
-/// What this WISP connection may reach besides the Internet: the guest's
-/// LLM endpoint (llm.rs), with the session's grant.
+/// A boxed future, for an internal service's connection.
+pub type Serving = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+/// Hosts served by the relay itself, never by a socket: a distribution's
+/// in-guest endpoints (Mowgli's `llm.internal`, which adds the user's key).
+/// `route` sees every CONNECT before the egress policy.
+pub trait Internal: Send + Sync {
+    /// None: not ours (the Internet, under the egress policy). Some(None): ours,
+    /// refused (blocked). Some(Some(serve)): ours, served over an in-memory pipe.
+    fn route(&self, host: &str, port: u16) -> Option<Option<Box<dyn FnOnce(tokio::io::DuplexStream) -> Serving + Send>>>;
+}
+
+/// What this WISP connection may reach: the Internet under `egress`, and
+/// the internal hosts, if any.
 #[derive(Clone)]
 pub struct Session {
     pub egress: Arc<Egress>,
-    pub llm: Option<(Arc<Grant>, reqwest::Client)>,
+    pub internal: Option<Arc<dyn Internal>>,
 }
 
 const CONNECT: u8 = 0x01;
@@ -148,15 +159,15 @@ async fn run_stream(
     out: mpsc::Sender<Message>,
     session: Session,
 ) {
-    // llm.internal: served here, over an in-memory pipe, never a socket.
-    if host == llm::LLM_ADDR {
-        match (&session.llm, port) {
-            (Some((grant, client)), 80) => {
+    // A distribution's internal hosts: served here, over an in-memory pipe, never a socket.
+    if let Some(route) = session.internal.as_ref().and_then(|i| i.route(&host, port)) {
+        match route {
+            Some(serve) => {
                 let (ours, theirs) = tokio::io::duplex(64 * 1024);
-                tokio::spawn(llm::serve(theirs, grant.clone(), client.clone()));
+                tokio::spawn(serve(theirs));
                 pump(stream, ours, data_rx, out).await;
             }
-            _ => {
+            None => {
                 let _ = out.send(close(stream, BLOCKED)).await;
             }
         }

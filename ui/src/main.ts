@@ -178,7 +178,7 @@ wm.register({
 }, true)
 wm.register({
   id: 'terminal', title: fr ? 'Terminal' : 'Terminal', glass: true,
-  mount: (body) => import('./term').then(({ mountTerminal }) => { mountTerminal(body, vm) })
+  mount: (body) => import('@nixontab/web/term').then(({ mountTerminal }) => { mountTerminal(body, vm) })
 })
 wm.register({
   id: 'monitor', title: fr ? 'Moniteur' : 'Monitor', glass: true,

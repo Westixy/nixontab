@@ -9,7 +9,7 @@
 // - A file: written as root through stdin (never on a command line), into a
 //   temporary file then renamed; its parent directory made if missing.
 // - The variables: /run/nixontab/user-env (tmpfs, 0600, user's), `export
-//   NAME='value'` lines, sourced by every login shell (nix/guest.nix,
+//   NAME='value'` lines, sourced by every login shell (nix/mowgli.nix,
 //   environment.extraInit).
 // - Removed entries: the files written before (listed in
 //   /run/nixontab/custom-files, root's) and no longer configured are deleted.

@@ -17,7 +17,7 @@ The whole system is declared in Nix: one configuration, built into a static site
 - **A real NixOS**: systemd, networkd, Nix with cache.nixos.org (aarch64 is cached: building
   the guest compiles nothing), several CPUs (SMP, one worker per CPU, needs cross-origin isolation).
 - **Your session is kept** (one tab at a time; another tab runs a throwaway copy), on
-  unkernel's data disk in OPFS (`nix/persist.nix`):
+  unkernel's data disk in OPFS (`core/nix/persist.nix`):
   - your state: `/home`, `/root`, `/etc/nixos`, uid/gid allocations (bind mounts);
   - the Nix store as a cache (what you added is not downloaded again; when the image
     changes, the store's database is rebuilt: the new system, plus your paths whose
@@ -71,7 +71,7 @@ The guest image (~600 MB) is read lazily over HTTP: a boot fetches about 50 MB.
 unkernel's base initramfs mounts the image (erofs, `LABEL=kwroot`) read-only under an
 overlay (its kw layer with `kwbox`, then a throwaway tmpfs layer: the kernel boots with
 `kw.root=initramfs`, and `psi=0` so that snapshots can park every CPU), mounts the data
-disk on `/data` and runs `/usr/local/sbin/kw-init` (`nix/persist.nix`): it mounts the
+disk on `/data` and runs `/usr/local/sbin/kw-init` (`core/nix/persist.nix`): it mounts the
 user's state and the store cache, makes the Nix database when the image changed, then
 starts NixOS's stage 2 (`boot.isContainer`: no kernel or initrd of our own). In the guest, `kwtty` (`kwbox tty serve`, a systemd unit) serves the
 host's `spawn()`/`exec()` over vsock: terminals, the explorer and the agent's tools use it.
@@ -81,10 +81,10 @@ host's `spawn()`/`exec()` over vsock: terminals, the explorer and the agent's to
 | Path | What |
 |---|---|
 | `flake.nix` | everything: guest, image, site, server, apps |
-| `nix/guest.nix`, `nix/guest-etc.nix` | the NixOS guest (aarch64, unkernel glue: kwtty, console, udev coldplug); its own flake is shipped to `/etc/nixos` |
-| `nix/persist.nix` | what is kept (state), what is a cache (store), kw-init |
-| `nix/image.nix` | system closure → unkernel distro image (erofs, zstd) |
-| `nix/unkernel.nix` | unkernel runtime, from npm |
+| `core/nix/guest.nix`, `core/nix/guest-etc.nix` | the NixOS guest (aarch64, unkernel glue: kwtty, console, udev coldplug); its own flake is shipped to `/etc/nixos` |
+| `core/nix/persist.nix` | what is kept (state), what is a cache (store), kw-init |
+| `core/nix/image.nix` | system closure → unkernel distro image (erofs, zstd) |
+| `core/nix/unkernel.nix` | unkernel runtime, from npm |
 | `ui/` | the page: Vite + monaco-vscode-api, VM wiring (`vm.ts`), suspend/resume (`session.ts`), guest file system, terminals, host RPC |
 | `shell/` | Leptos components: splash and boot menu, the Bureau, agent view |
 | `agent/` | the agent (Rust + Rig → wasm32) |

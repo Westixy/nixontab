@@ -3,7 +3,7 @@
 **Status:** partial (Baloo's window runs it in a terminal through `llm.internal`, with Baloo's CLAUDE.md: baloo-window.md; Remote Control and the login flow planned)
 **Type:** `agent`
 **Scope:** user
-**Code:** `nix/full.nix` (the package, its defaults), `nix/guest.nix` (its environment)
+**Code:** `nix/full.nix` (the package, its defaults), `core/nix/guest.nix` (its environment)
 
 ## Index
 <!-- index -->
@@ -46,7 +46,7 @@ guard rails. It does not draw a chat: Anthropic's apps do.
   outbound HTTPS only, no port to open; needs a claude.ai subscription (Pro,
   Max, Team, Enterprise), not an API key; unavailable when `ANTHROPIC_BASE_URL`
   is not api.anthropic.com or with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.
-  So for Claude Code the module unsets both (today in `nix/guest.nix`); the
+  So for Claude Code the module unsets both (today in `core/nix/guest.nix`); the
   rest of the VM keeps `llm.internal`.
 - **Persona and directives**: `~/.claude/CLAUDE.md` (or an output style)
   generated from `~/.session-config/` (personality, house rules, the user's

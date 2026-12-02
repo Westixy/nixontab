@@ -1,7 +1,7 @@
 # Lean and full images
 
 **Status:** working (two images; the page picks one by the user's modules)
-**Code:** `nix/guest.nix` (the lean base), `nix/full.nix` (the full image), `flake.nix` (`guest`, `guestLean`, `image`, `image-lean`), `nix/site.nix` (`guest/lean.erofs`, `manifest-lean.json`), `ui/src/vm.ts` (`prepareVm`: the choice)
+**Code:** `core/nix/guest.nix` (the lean base), `nix/full.nix` (the full image), `flake.nix` (`guest`, `guestLean`, `image`, `image-lean`), `nix/site.nix` (`guest/lean.erofs`, `manifest-lean.json`), `ui/src/vm.ts` (`prepareVm`: the choice)
 
 ## Index
 <!-- index -->

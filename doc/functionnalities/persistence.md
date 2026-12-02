@@ -1,7 +1,7 @@
 # Persistence
 
 **Status:** working
-**Code:** `nix/persist.nix` (kw-init), `nix/image.nix` (cmdline), `ui/src/vm.ts` (data disk), `tests/session.mjs`
+**Code:** `core/nix/persist.nix` (kw-init), `core/nix/image.nix` (cmdline), `core/web/src/vm.ts` (data disk), `tests/session.mjs`
 
 ## Index
 <!-- index -->

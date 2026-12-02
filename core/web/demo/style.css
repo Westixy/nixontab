@@ -1,0 +1,8 @@
+html, body { margin: 0; height: 100%; background: #0a0a0a; color: #ededed; font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+header { padding: 8px 12px; border-bottom: 1px solid #222; }
+#status { color: #8f8f8f; margin-left: 8px; }
+main { flex: 1; min-height: 0; display: flex; }
+.console { flex: 1; margin: 0; padding: 12px; overflow: auto; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; color: #a1a1a1; white-space: pre-wrap; }
+.term-body { flex: 1; min-height: 0; display: flex; padding: 6px; }
+.term { flex: 1; min-height: 0; }

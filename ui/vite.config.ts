@@ -7,6 +7,11 @@ import path from 'node:path'
 // nix/site.nix); in dev they are served from a built site (NIXONTAB_SITE,
 // default ../result), with Range requests (the image is read lazily).
 const site = process.env.NIXONTAB_SITE ?? path.resolve(import.meta.dirname, '../result')
+// nixontab's web library (the VM, its saved session, the terminal):
+// ../.nixontab is nixontab's source (in this repository, a link to core/;
+// in the Nix build, the flake input: nix/ui.nix), or NIXONTAB_WEB, a
+// checkout's web/.
+const nixontabWeb = process.env.NIXONTAB_WEB ?? path.resolve(import.meta.dirname, '../.nixontab/web')
 const RUNTIME = ['/vendor/', '/guest/']
 const TYPES: Record<string, string> = {
   '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json'
@@ -45,6 +50,11 @@ export default defineConfig({
   build: { target: 'esnext', assetsInlineLimit: 0, chunkSizeWarningLimit: 20_000 },
   worker: { format: 'es' },
   plugins: [serveRuntimeAssets()],
+  resolve: {
+    alias: [{ find: /^@nixontab\/web\/(.*)$/, replacement: `${nixontabWeb}/src/$1` }],
+    // Its imports (xterm) come from this package's node_modules.
+    dedupe: ['@xterm/xterm', '@xterm/addon-webgl']
+  },
   optimizeDeps: {
     include: [
       '@codingame/monaco-vscode-api',
@@ -53,6 +63,6 @@ export default defineConfig({
       'vscode/localExtensionHost'
     ]
   },
-  server: { port: 5173, host: '127.0.0.1', headers: ISOLATION },
+  server: { port: 5173, host: '127.0.0.1', headers: ISOLATION, fs: { allow: ['.', nixontabWeb] } },
   preview: { headers: ISOLATION }
 })

@@ -1,7 +1,7 @@
 # Window manager
 
 **Status:** partial (tiling and floating with gutters, edge resizing and snapping; the Bureau (titled "Wizard"), Code, Terminal, Monitor, Baloo and guest-port windows; every window closable, the Bureau reopened from the bar; the forest wallpaper; the palette; phones; one workspace)
-**Code:** `ui/src/wm.ts`, `ui/src/wm.css`, `ui/src/term.ts` (the Terminal), `ui/src/forest.ts` (the wallpaper), `ui/src/main.ts` (the windows), `ui/src/desk.ts` (`inWindowManager`)
+**Code:** `ui/src/wm.ts`, `ui/src/wm.css`, `core/web/src/term.ts` (the Terminal), `ui/src/forest.ts` (the wallpaper), `ui/src/main.ts` (the windows), `ui/src/desk.ts` (`inWindowManager`)
 
 ## Index
 <!-- index -->

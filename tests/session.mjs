@@ -29,7 +29,7 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "ok  " : "FAIL"} [${ts()}] ${name}${detail ? `\n${String(detail).trim().replace(/^/gm, "     ")}` : ""}`);
 };
 
-// The kernel command line the image wants (kw.root=initramfs: see nix/image.nix).
+// The kernel command line the image wants (kw.root=initramfs: see core/nix/image.nix).
 const { cmdline } = JSON.parse(await fs.readFile(`${site}/guest/manifest.json`, "utf8"));
 
 async function boot(distro, label) {

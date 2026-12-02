@@ -94,9 +94,9 @@ flowchart LR
 | Main thread | Boot flow, window manager, vault, port proxy, SSH agent, guest secret server, session save | [ui/src/main.ts](../ui/src/main.ts), [ui/src/vm.ts](../ui/src/vm.ts) |
 | Leptos shell (wasm, `/vendor/shell`) | Splash, boot menu, "who is there", the Bureau (`DeskView`), the agent chat view (`AgentView`) | [shell/src/lib.rs](../shell/src/lib.rs) |
 | Agent worker (wasm, `/vendor/agent`) | The Rig agent loop. The provider credentials stay in this worker's memory | [ui/public/agent/worker.js](../ui/public/agent/worker.js), [agent/src/lib.rs](../agent/src/lib.rs) |
-| unkernel (`/vendor/unkernel/dist/web.mjs`) | `createKernel({ worker: true, cpus, memoryMiB, distro, disks, net })`: the kernel and its CPUs in workers. 4 GiB maximum (wasm32) | [nix/unkernel.nix](../nix/unkernel.nix), [ui/src/vm.ts](../ui/src/vm.ts) |
-| Guest image | `guest/nixos.erofs` (full) or `guest/lean.erofs`, read lazily with HTTP Range requests | [nix/image.nix](../nix/image.nix), [nix/site.nix](../nix/site.nix) |
-| OPFS | The data disk `kwdata-<user id[0..16]>` (unkernel's OPFS backend) and the encrypted snapshot `nixontab/<user id>/session.snap` + `session.json` | [ui/src/vm.ts](../ui/src/vm.ts) `diskName`, [ui/src/session.ts](../ui/src/session.ts) |
+| unkernel (`/vendor/unkernel/dist/web.mjs`) | `createKernel({ worker: true, cpus, memoryMiB, distro, disks, net })`: the kernel and its CPUs in workers. 4 GiB maximum (wasm32) | [core/nix/unkernel.nix](../nix/unkernel.nix), [ui/src/vm.ts](../ui/src/vm.ts) |
+| Guest image | `guest/nixos.erofs` (full) or `guest/lean.erofs`, read lazily with HTTP Range requests | [core/nix/image.nix](../nix/image.nix), [nix/site.nix](../nix/site.nix) |
+| OPFS | The data disk `kwdata-<user id[0..16]>` (unkernel's OPFS backend) and the encrypted snapshot `nixontab/<user id>/session.snap` + `session.json` | [ui/src/vm.ts](../ui/src/vm.ts) `diskName`, [core/web/src/session.ts](../ui/src/session.ts) |
 | localStorage / sessionStorage | Bearer token, settings cache, remembered interface, passkey-wrapped age key ([keyring.ts](../ui/src/keyring.ts)), the pending boot choice across a reload (`PENDING_KEY`) | [ui/src/vault.ts](../ui/src/vault.ts), [ui/src/settings.ts](../ui/src/settings.ts) |
 | IndexedDB | **Not used by Mowgli's own code** (no reference in `ui/src` or `shell/src`). Only third-party libraries such as monaco-vscode-api may use it internally | n/a |
 
@@ -138,7 +138,7 @@ nixos-26.05 ships.
 ```mermaid
 flowchart TB
   subgraph inputs["Sources"]
-    gnix["nix/guest.nix + guest-etc.nix<br/>persist.nix, prompt.nix"]
+    gnix["core/nix/guest.nix + guest-etc.nix<br/>persist.nix, prompt.nix"]
     fnix["nix/full.nix<br/>+ secrets.nix, ironclaw.nix"]
     mods["ui/public/modules/*<br/>module manifests"]
     uisrc["ui/ (Vite, TS)"]
@@ -157,11 +157,11 @@ flowchart TB
   etcflake -->|"nixontab.configSource"| lean
   etcflake -->|"nixontab.configSource"| full
 
-  lean --> imgl["image-lean<br/>nix/image.nix<br/>lean.erofs"]
-  full --> imgf["image<br/>nix/image.nix<br/>nixos.erofs"]
+  lean --> imgl["image-lean<br/>core/nix/image.nix<br/>lean.erofs"]
+  full --> imgf["image<br/>core/nix/image.nix<br/>nixos.erofs"]
   full -.->|"+ jq, test fixture"| imgn["image-next"]
 
-  npm --> unk["unkernel<br/>nix/unkernel.nix"]
+  npm --> unk["unkernel<br/>core/nix/unkernel.nix"]
   uisrc --> ui["ui<br/>nix/ui.nix<br/>buildNpmPackage"]
   shsrc --> shell["shell<br/>nix/wasm-crate.nix<br/>wasm-bindgen"]
   agsrc --> agent["agent<br/>nix/wasm-crate.nix<br/>wasm-bindgen"]
@@ -182,9 +182,9 @@ flowchart TB
 | Output | Built by | What it is |
 |---|---|---|
 | `nixosConfigurations.guest` / `guest-lean` | `flake.nix` | Full = [full.nix](../nix/full.nix) (lean + [secrets.nix](../nix/secrets.nix) + [ironclaw.nix](../nix/ironclaw.nix) + git/vim/htop/curl/claude-code). Lean = [guest.nix](../nix/guest.nix) only ([lean-image.md](functionnalities/lean-image.md)) |
-| `image`, `image-lean` | [nix/image.nix](../nix/image.nix) | The system closure plus `kwInit` and bash, copied into a root tree, then `mkfs.erofs -L kwroot -zzstd`. `passthru`: `imageId` (`nixos-<hash>`), `cmdline` (`console=hvc0 rdinit=/init kw.root=initramfs psi=0`) |
+| `image`, `image-lean` | [core/nix/image.nix](../nix/image.nix) | The system closure plus `kwInit` and bash, copied into a root tree, then `mkfs.erofs -L kwroot -zzstd`. `passthru`: `imageId` (`nixos-<hash>`), `cmdline` (`console=hvc0 rdinit=/init kw.root=initramfs psi=0`) |
 | `image-next` | `flake.nix` | The full image plus `jq`: a fixture for [tests/session.mjs](../tests/session.mjs) (image update on an existing disk) |
-| `unkernel` | [nix/unkernel.nix](../nix/unkernel.nix) | Prebuilt npm tarball (`dist/web.mjs` for browsers, `dist/node.mjs` for Bun/Node) |
+| `unkernel` | [core/nix/unkernel.nix](../nix/unkernel.nix) | Prebuilt npm tarball (`dist/web.mjs` for browsers, `dist/node.mjs` for Bun/Node) |
 | `ui` | [nix/ui.nix](../nix/ui.nix) | Vite bundle of `ui/` (monaco-vscode-api, xterm, TS sources, `public/`: agent worker, icons, module manifests) |
 | `shell`, `agent` | [nix/wasm-crate.nix](../nix/wasm-crate.nix) | `cargo build --target wasm32-unknown-unknown`, then `wasm-bindgen --target web` |
 | `server` | [nix/server.nix](../nix/server.nix) | `nixontabd`. Its source includes `ui/public/modules` because the catalogue tests check the built-in manifests |
@@ -195,8 +195,8 @@ The guest also carries its own flake in `/etc/nixos`. `guestFlake` in
 it in place on first activation. Rebuilding inside the VM is slow (emulated
 aarch64). The intent is for the server to build images (see section 8).
 
-**How an image boots** ([nix/image.nix](../nix/image.nix),
-[nix/persist.nix](../nix/persist.nix)): unkernel's initramfs mounts the erofs
+**How an image boots** ([core/nix/image.nix](../nix/image.nix),
+[core/nix/persist.nix](../nix/persist.nix)): unkernel's initramfs mounts the erofs
 labelled `kwroot` read-only under an overlay (its `kw` layer, then a tmpfs
 layer because of `kw.root=initramfs`). It mounts the data disk on `/data` and
 execs `/usr/local/sbin/kw-init`. kw-init mounts the Nix store cache and the
@@ -208,7 +208,7 @@ means there is no kernel or initrd of our own.
 ## 3. Boot sequence
 
 Source: [ui/src/main.ts](../ui/src/main.ts), [ui/src/vm.ts](../ui/src/vm.ts)
-(`prepareVm`, `startVm`), [ui/src/session.ts](../ui/src/session.ts),
+(`prepareVm`, `startVm`), [core/web/src/session.ts](../ui/src/session.ts),
 [shell/src/splash.rs](../shell/src/splash.rs).
 
 ```mermaid
@@ -298,7 +298,7 @@ Notes:
 ## 4. Networking
 
 The guest's NIC uses unkernel's user-mode TCP/IP stack in the browser
-(`10.0.2.0/24`, DHCP via systemd-networkd, no IPv6: [nix/guest.nix](../nix/guest.nix)).
+(`10.0.2.0/24`, DHCP via systemd-networkd, no IPv6: [core/nix/guest.nix](../nix/guest.nix)).
 The stack hands each TCP connection to a WISP backend, `ws(s)://<host>/wisp/?grant=…`
 ([ui/src/vm.ts](../ui/src/vm.ts) `startVm`).
 
@@ -340,11 +340,11 @@ flowchart LR
   pp -->|"kernel.connect(port)"| web
 ```
 
-- **WISP** ([server/src/wisp.rs](../server/src/wisp.rs)): one WebSocket.
+- **WISP** ([core/relay/src/wisp.rs](../server/src/wisp.rs)): one WebSocket.
   Frames are `u8 type | u32 stream id LE | payload`, with types `0x01 CONNECT`
   (stream type TCP, u16 port, hostname), `0x02 DATA`, `0x03 CONTINUE` (flow
   control), `0x04 CLOSE` (reason).
-- **Egress policy** ([server/src/policy.rs](../server/src/policy.rs)): private,
+- **Egress policy** ([core/relay/src/policy.rs](../server/src/policy.rs)): private,
   loopback, link-local, CGNAT and metadata ranges are refused, and so is port
   25 (spam). `--wisp-allow-private` lifts the address check for development.
 - **`llm.internal`**: `192.0.2.80` (TEST-NET-1) in the guest's `/etc/hosts`
@@ -581,7 +581,7 @@ flowchart TB
   run["/run (tmpfs)<br/>secrets, user-env, sockets"]
 ```
 
-- **State** ([nix/persist.nix](../nix/persist.nix)): `nixontab.persist.directories
+- **State** ([core/nix/persist.nix](../nix/persist.nix)): `nixontab.persist.directories
   = [ /home /root /etc/nixos /var/lib/nixos ]` are bind mounted from
   `/data/nixontab/state`. A stable `machine-id` is created on first boot.
 - **Store cache**: an overlay on `/nix` whose lower layer is the image's own
@@ -608,7 +608,7 @@ flowchart LR
   final --> meta["session.json<br/>image, unkernel, cpus, memoryMiB,<br/>diskGiB, savedAt, bytes, recipient"]
 ```
 
-Source: [ui/src/session.ts](../ui/src/session.ts).
+Source: [core/web/src/session.ts](../ui/src/session.ts).
 
 - **Save**: on every `visibilitychange → hidden` once the machine is up, one
   save at a time. The steps are snapshot (guest file cache dropped), encode,

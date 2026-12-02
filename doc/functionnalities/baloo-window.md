@@ -1,7 +1,7 @@
 # Baloo's window
 
 **Status:** working (IronClaw's WebUI or Claude Code's terminal, in a Mowgli frame; the page's old agent is gone from it)
-**Code:** `ui/src/baloo.ts`, `ui/src/baloo.css`, `ui/src/ironclaw.ts` (`startIronClaw`, `stopIronClaw`), `ui/src/term.ts` (`mountTerminal` options), `ui/src/vm.ts` (`openPty` with a command), `ui/src/main.ts` (the `baloo` window), `ui/src/vault.ts` (`modules`: the legacy engine), `ui/public/modules/mowgli/assistant/module.json` (`engine`)
+**Code:** `ui/src/baloo.ts`, `ui/src/baloo.css`, `ui/src/ironclaw.ts` (`startIronClaw`, `stopIronClaw`), `core/web/src/term.ts` (`mountTerminal` options), `ui/src/vm.ts` (`openPty` with a command), `ui/src/main.ts` (the `baloo` window), `ui/src/vault.ts` (`modules`: the legacy engine), `ui/public/modules/mowgli/assistant/module.json` (`engine`)
 
 ## Index
 <!-- index -->

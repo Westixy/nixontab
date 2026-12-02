@@ -1,7 +1,7 @@
 # Network (WISP)
 
 **Status:** working
-**Code:** `server/src/wisp.rs`, `server/src/policy.rs`, `server/src/main.rs` (`wisp_upgrade`), `ui/src/vm.ts` (`net`)
+**Code:** `core/relay/src/wisp.rs`, `core/relay/src/policy.rs`, `server/src/main.rs` (`wisp_upgrade`), `ui/src/vm.ts` (`net`)
 
 ## Index
 <!-- index -->

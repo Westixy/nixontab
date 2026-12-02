@@ -3,7 +3,7 @@
 **Status:** working
 **Type:** `secret` (manifest `mowgli/secrets`, `kind: provider`, `runs: page`)
 **Scope:** user
-**Code:** `ui/public/modules/mowgli/secrets/module.json`, `ui/src/customsecrets.ts`, `ui/src/desk.ts` (`refreshSession` → `applyCustomSecrets`), `server/src/catalog.rs` (`is_file_path`, the `file-path` type), `nix/guest.nix` (`environment.extraInit` sources the variables)
+**Code:** `ui/public/modules/mowgli/secrets/module.json`, `ui/src/customsecrets.ts`, `ui/src/desk.ts` (`refreshSession` → `applyCustomSecrets`), `server/src/catalog.rs` (`is_file_path`, the `file-path` type), `core/nix/guest.nix` (`environment.extraInit` sources the variables)
 
 ## Index
 <!-- index -->

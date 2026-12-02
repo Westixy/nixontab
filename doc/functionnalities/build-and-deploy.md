@@ -1,7 +1,7 @@
 # Build and deploy
 
 **Status:** working (one flake builds everything; deployment is manual: a static site copied to a host and nixontabd behind a reverse proxy)
-**Code:** `flake.nix` (packages, the app, the dev shell, the guest's own flake), `nix/site.nix`, `nix/server.nix`, `nix/ui.nix`, `nix/wasm-crate.nix`, `nix/unkernel.nix`, `nix/image.nix`, `nix/guest.nix`, `nix/full.nix`
+**Code:** `flake.nix` (packages, the app, the dev shell, the guest's own flake), `nix/site.nix`, `nix/server.nix`, `nix/ui.nix`, `nix/wasm-crate.nix`, `core/nix/unkernel.nix`, `core/nix/image.nix`, `core/nix/guest.nix`, `nix/full.nix`, `core/flake.nix` (nixontab: the input `nixontab`, see repo-split.md)
 
 ## Index
 <!-- index -->
@@ -34,14 +34,14 @@ unkernel from npm, the static site that puts them together, and nixontabd.
 | Output | Built by | What |
 |---|---|---|
 | `packages.x86_64-linux.site` (`default`) | `nix/site.nix` | the static site: everything the browser needs |
-| `…image`, `…image-lean` | `nix/image.nix` | the full and lean guest images (erofs; lean-image.md) |
-| `…image-next` | `nix/image.nix` | a test fixture: the full image plus `jq` (tests/session.mjs) |
+| `…image`, `…image-lean` | `core/nix/image.nix` | the full and lean guest images (erofs; lean-image.md) |
+| `…image-next` | `core/nix/image.nix` | a test fixture: the full image plus `jq` (tests/session.mjs) |
 | `…toplevel` | the guest's NixOS | the full system's closure |
 | `…ui` | `nix/ui.nix` | `ui/` with `buildNpmPackage` (`npm run build`: `tsc --noEmit && vite build`), `npmDepsHash` pinned |
 | `…agent`, `…shell` | `nix/wasm-crate.nix` | `agent/` and `shell/` → `wasm32-unknown-unknown` → `wasm-bindgen --target web` (wasm-bindgen-cli 0.2.130, must match the crates' lock) |
-| `…unkernel` | `nix/unkernel.nix` | the unkernel npm tarball (pinned version and hash): `dist/web.mjs` (browsers), `dist/node.mjs` (Node/Bun tests) |
+| `…unkernel` | `core/nix/unkernel.nix` | the unkernel npm tarball (pinned version and hash): `dist/web.mjs` (browsers), `dist/node.mjs` (Node/Bun tests) |
 | `…server` | `nix/server.nix` | nixontabd (`rustPlatform.buildRustPackage`; its source is `server/` plus `ui/public/modules/`, which the catalogue's tests read) |
-| `nixosConfigurations.guest`, `guest-lean` | `nix/full.nix`, `nix/guest.nix` | the guest systems |
+| `nixosConfigurations.guest`, `guest-lean` | `nix/full.nix`, `core/nix/guest.nix` | the guest systems |
 | `apps.x86_64-linux.default` | inline | `nixontabd --site <site> --listen 127.0.0.1:${PORT:-8080} "$@"` |
 | `devShells.x86_64-linux.default` | inline | `nodejs`, `bun`, the Rust toolchain (1.97.1, with the wasm32 target, from rust-overlay), `binaryen` |
 
