@@ -27,6 +27,8 @@
         unkernel = pkgs.callPackage ./nix/unkernel.nix { };
         image = self.lib.mkImage pkgs guest;
         relay = pkgs.callPackage ./nix/relay.nix { };
+        # Static (musl): for a host without Nix (deploy/redeploy.sh).
+        relay-static = pkgs.pkgsStatic.callPackage ./nix/relay.nix { };
         web = pkgs.callPackage ./nix/web.nix { };
         site = pkgs.callPackage ./nix/site.nix { inherit unkernel image web; };
         default = site;

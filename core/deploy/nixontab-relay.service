@@ -1,0 +1,59 @@
+# nixontab-relay (the bare nixontab demo, not Mowgli) as a hardened systemd
+# service, installed by core/deploy/redeploy.sh.
+#
+# A dedicated system user with no state: the binary and the site are
+# read-only to it. It listens on loopback only, behind a reverse proxy on the
+# same host (Caddy) that adds TLS and basic auth: the relay has no accounts,
+# its /wisp/ is a TCP proxy for whoever reaches it.
+
+[Unit]
+Description=nixontab-relay: NixOS in a browser tab (demo site + WISP relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nixontab-relay
+Group=nixontab-relay
+ExecStart=/opt/nixontab-relay/bin/nixontab-relay \
+  --site /opt/nixontab-relay/site \
+  --listen 127.0.0.1:8091
+# The host's public address when it is not on an interface (1:1 NAT), and
+# neighbours the VM must not reach:
+# Environment=NIXONTAB_WISP_DENY=203.0.113.7/32
+Restart=on-failure
+RestartSec=2
+
+# Hardening: the service sees everything read-only or not at all.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+# Resource caps: one misbehaving client must not take the host down.
+MemoryMax=512M
+TasksMax=256
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target
