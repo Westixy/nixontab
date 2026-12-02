@@ -8,13 +8,13 @@
 - L21: TL;DR
 - L32: Technical documentation
   - L34: What the lean base leaves out
-  - L51: Which one boots
-- L59: Dependencies
-- L64: Known problems
-- L70: TODO
-- L75: Tests
-  - L77: Covered
-  - L86: Not covered
+  - L55: Which one boots
+- L63: Dependencies
+- L68: Known problems
+- L74: TODO
+- L79: Tests
+  - L81: Covered
+  - L90: Not covered
 
 <!-- /index -->
 
@@ -42,6 +42,10 @@ steps.
 | secrets.nix, ironclaw.nix, git, vim, htop, curl, Claude Code | modules | — |
 
 Perl stays (NixOS's activation scripts: users, `/etc`): decided by the user.
+Added on the user's request (2026-12-02), in every image: `btop` (system
+monitor) and `ufetch` (a shell script summary; with `nixos-version` back for
+its OS line): +1.3 MB. fastfetch was turned down: 450 MB of closure (230 MB
+for `fastfetchMinimal`).
 `system.switch.enable = false` (no in-place switch). `full.nix` imports the
 base and turns each of these back on, so the full image behaves as before.
 

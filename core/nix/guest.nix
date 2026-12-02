@@ -99,14 +99,16 @@ in
   security.sudo.wheelNeedsPassword = false;
   nix.settings.trusted-users = [ "root" "@wheel" ];
   users.users.root.initialHashedPassword = "";
-  # Lean: nothing besides NixOS's essentials and Nix (no perl, rsync,
-  # strace, man pages, command-not-found).
+  # Lean: NixOS's essentials and Nix (no perl, rsync, strace, man pages,
+  # command-not-found), plus a system monitor (btop) and a summary of the
+  # machine (ufetch: a shell script; fastfetch would bring 230-450 MB).
   environment.defaultPackages = lib.mkDefault [ ];
   documentation.man.enable = false;
   documentation.info.enable = false;
   documentation.nixos.enable = false;
   programs.command-not-found.enable = false;
-  environment.systemPackages = [ ];
+  environment.systemPackages = [ pkgs.btop pkgs.ufetch ];
+  system.tools.nixos-version.enable = true; # ufetch's OS line (a small script)
   # Images are built outside and swapped, never switched in place: no
   # nixos-rebuild (Python), no switch-to-configuration (Perl); no image import
   # service (GnuPG); no copy of nixpkgs for the registry (`nix shell nixpkgs#…`
