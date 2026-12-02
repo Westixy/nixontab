@@ -182,7 +182,6 @@ export function startDesk(el: HTMLElement, shell: Shell, ctx: SessionCtx) {
     setLanguage: (l: Lang) => { setLang(l); void leave() },
     // Admin: users, act as one (their machine boots in this tab), and back.
     adminUsers: () => vault.adminUsers(),
-    setNetwork: (id: string, allowed: boolean) => vault.setNetwork(id, allowed),
     impersonate: async (id: string) => { await vault.impersonate(id); await leave() },
     stopImpersonating: async () => { vault.stopImpersonating(); await leave() },
     // The assistant's page: personalities, and directives by scope.

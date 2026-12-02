@@ -121,7 +121,6 @@ binary, started by the test on a temporary state.
 | `tests/modules-api.mjs` | Node + nixontabd | `/api/catalog`, v1 → v2 migration, saves checked, the loader from the API |
 | `tests/port-proxy.mjs` | Node + nixontabd | the port proxy end to end with a local server standing for the guest's |
 | `tests/server-hardening.mjs` | Node + nixontabd | abuse limits: `/wisp/` grant, `Origin`, per-user cap, loopback blocked, login cap, security headers |
-| `tests/network-grant.mjs` | Node + nixontabd | `--network granted`: guests blocked, admins out, granted and revoked by an admin, logged |
 | `tests/ui-smoke.mjs` | Chromium | the page boots, the code workbench (explorer, terminal), JS errors |
 | `tests/vm-features.mjs` | Chromium, the VM, nixontabd | the prompt, the motd, the secret allowlist over vsock, the port proxy and its window |
 | `tests/suspend-resume.mjs` | Chromium, the VM, nixontabd | a memory-only state survives suspend (gzip'd, encrypted, size checked) and resume |

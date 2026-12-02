@@ -102,11 +102,6 @@ impl Grant {
     pub fn user_id(&self) -> &str {
         &self.user.id
     }
-
-    /// The user this grant was made for (as they were then).
-    pub fn user(&self) -> &User {
-        &self.user
-    }
 }
 
 impl Grants {

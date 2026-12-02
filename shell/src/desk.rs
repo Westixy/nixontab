@@ -63,8 +63,6 @@ extern "C" {
     async fn admin_users(this: &DeskBridge) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch)]
     async fn impersonate(this: &DeskBridge, id: &str) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(method, catch, js_name = setNetwork)]
-    async fn set_network(this: &DeskBridge, id: &str, allowed: bool) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch, js_name = stopImpersonating)]
     async fn stop_impersonating(this: &DeskBridge) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, js_name = mountAssistant)]
@@ -330,9 +328,6 @@ struct UserRow {
     secrets: usize,
     #[serde(default)]
     modules: Vec<String>,
-    /// Their machine may reach the Internet (an admin granted it).
-    #[serde(default)]
-    network: bool,
 }
 
 /// The running machine.
@@ -2023,25 +2018,11 @@ fn view_admin(d: Desk) -> impl IntoView {
             if let Err(e) = bridge.impersonate(&id).await { d.notify(false, err_text(e)) }
         });
     };
-    // The Internet for their machine: granted or revoked here (from their next start).
-    let set_network = move |id: String, allowed: bool| {
-        let bridge = d.bridge.get_value();
-        spawn_local(async move {
-            match bridge.set_network(&id, allowed).await {
-                Ok(_) => {
-                    rows.update(|r| if let Some(list) = r { for u in list.iter_mut().filter(|u| u.id == id) { u.network = allowed } });
-                    d.notify(true, tr(if allowed { "Network granted: from their next start." } else { "Network revoked: from their next start." }));
-                }
-                Err(e) => d.notify(false, err_text(e)),
-            }
-        });
-    };
     view! {
         <div class="page admin-page">
             <header class="page-head"><div>
                 <h1>{tr("Admin")}</h1>
                 <p>{tr("Every user of this server. Configure opens their machine in this tab, as them, for one hour; it is written in their access log. Secrets held by the user stay unreadable.")}</p>
-                <p>{tr("Network: whether their machine may reach the Internet (admins' always may). Without it, Baloo still answers (its model is reached through the server), but nothing else goes out.")}</p>
             </div></header>
             <section class="card">
                 {move || match rows.get() {
@@ -2056,13 +2037,11 @@ fn view_admin(d: Desk) -> impl IntoView {
                         </label>
                         <table class="users">
                             <thead><tr>
-                                <th>{tr("User")}</th><th>{tr("Key")}</th><th>{tr("Modules")}</th><th>{tr("Secrets")}</th><th>{tr("Network")}</th><th></th>
+                                <th>{tr("User")}</th><th>{tr("Key")}</th><th>{tr("Modules")}</th><th>{tr("Secrets")}</th><th></th>
                             </tr></thead>
                             <tbody>
                                 {list.into_iter().map(|u| {
                                     let id = u.id.clone();
-                                    let nid = u.id.clone();
-                                    let net = u.network;
                                     let short = u.id.chars().take(8).collect::<String>();
                                     view! {
                                         <tr>
@@ -2070,12 +2049,6 @@ fn view_admin(d: Desk) -> impl IntoView {
                                             <td>{if u.mode == "user" { tr("held by the user") } else { tr("kept by the server") }}</td>
                                             <td>{if u.modules.is_empty() { "—".to_string() } else { u.modules.join(", ") }}</td>
                                             <td>{u.secrets}</td>
-                                            <td class="network">
-                                                {if net { tr("Internet") } else { tr("none") }}
-                                                <button type="button" class="ghost small" on:click=move |_| set_network(nid.clone(), !net)>
-                                                    {if net { tr("Revoke") } else { tr("Allow") }}
-                                                </button>
-                                            </td>
                                             <td><button type="button" class="ghost small" on:click=move |_| act(id.clone())>{tr("Configure")}</button></td>
                                         </tr>
                                     }

@@ -1,18 +1,18 @@
 # Network (WISP)
 
 **Status:** working
-**Code:** `core/relay/src/wisp.rs`, `core/relay/src/policy.rs`, `server/src/main.rs` (`wisp_upgrade`, `--network`), `server/src/api.rs` (`network_allowed`, `admin_network`), `ui/src/vm.ts` (`net`)
+**Code:** `core/relay/src/wisp.rs`, `core/relay/src/policy.rs`, `server/src/main.rs` (`wisp_upgrade`), `ui/src/vm.ts` (`net`)
 
 ## Index
 <!-- index -->
 - L19: TL;DR
 - L26: Technical documentation
-- L62: Dependencies
-- L66: Known problems
-- L80: TODO
-- L85: Tests
-  - L87: Covered
-  - L100: Not covered
+- L54: Dependencies
+- L58: Known problems
+- L72: TODO
+- L77: Tests
+  - L79: Covered
+  - L88: Not covered
 
 <!-- /index -->
 
@@ -49,14 +49,6 @@ link-local and metadata addresses and port 25. One reserved address,
   twice its window: a client past its window (ignoring CONTINUE) has the
   stream closed (THROTTLED).
 - `--wisp-allow-private` (dev only) lifts the private-address rule.
-- **Network access** (2026-12-02): at each upgrade, `api::network_allowed`
-  reads the user now (not from the grant): `--network all`, an admin's
-  name (`--admin`), or `User.network` (set by `POST /api/admin/network
-  { id, allowed }`, admins only, logged on both sides). Not allowed: the
-  session's egress is `no_egress` (`0.0.0.0/0` and `::/0` denied), the
-  internal hosts still answer. A change applies from the next WISP
-  connection (the machine's next start); open ones keep what they had.
-  `/api/session` says `network`.
 - Unchanged from the v86 days: unkernel's wisp client speaks the same v1.
 
 ## Dependencies
@@ -90,10 +82,6 @@ link-local and metadata addresses and port 25. One reserved address,
   transition prefixes, `--wisp-deny`); `same_origin`; the per-user cap.
 - `tests/server-hardening.mjs`: no grant or a bad one → 401, another site's
   `Origin` → 403, a fifth connection → 429, CONNECT to loopback → CLOSE 0x48.
-- `tests/network-grant.mjs` (`--network granted`): a guest is blocked
-  (CLOSE 0x48) and `network: false`; an admin goes out; a guest cannot grant
-  itself (403); granted by the admin it goes out and the admin's list shows
-  it; revoked, blocked again; both changes in its access log.
 - `tests/boot.mjs` with `WISP=`: DHCP, HTTPS, Nix substitution through nixontabd.
 - `tests/ui-smoke.mjs`: `curl github.com` from the page's VM.
 

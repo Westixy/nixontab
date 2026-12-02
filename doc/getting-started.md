@@ -101,7 +101,6 @@ Against the real server binary (`server/target/debug/nixontabd` or
 node --experimental-strip-types tests/modules-api.mjs <nixontabd>
 node --experimental-strip-types tests/port-proxy.mjs <nixontabd>
 node tests/server-hardening.mjs <nixontabd>
-node tests/network-grant.mjs <nixontabd>
 ```
 
 In Chromium with the VM (slow: each boots the guest). They need
