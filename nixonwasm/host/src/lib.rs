@@ -873,7 +873,7 @@ fn cpus_from_args() {
         let mut argv = [0u32; 32];
         let mut buf = [0u8; 4096];
         unsafe { wasi::args_get(argv.as_mut_ptr() as i32, buf.as_mut_ptr() as i32) };
-        let arg = |i: usize| { let p = argv[i] as usize; let s = unsafe { core::slice::from_raw_parts(p as *const u8, 64) }; &s[..s.iter().position(|&c| c == 0).unwrap_or(0)] };
+        let arg = |i: usize| { let p = argv[i] as usize; let s = unsafe { core::slice::from_raw_parts(p as *const u8, 512) }; &s[..s.iter().position(|&c| c == 0).unwrap_or(0)] };
         for i in 0..argc as usize {
             if arg(i) == b"--cpus" && i + 1 < argc as usize {
                 want = parse_bytes(arg(i + 1)).unwrap_or(want);
@@ -888,6 +888,17 @@ fn cpus_from_args() {
             }
             #[cfg(feature = "net")]
             if arg(i) == b"--listen-any" { net::listen_any() }
+            // --kernel-arg A: appended to the kernel's command line (the guest reads
+            // /proc/cmdline: e.g. nixontab.basic_auth=user:password for the nested demo).
+            if arg(i) == b"--kernel-arg" && i + 1 < argc as usize {
+                let f = files();
+                let a = arg(i + 1);
+                if f.cmdline_len + 1 + a.len() < f.cmdline.len() {
+                    f.cmdline[f.cmdline_len] = b' ';
+                    f.cmdline[f.cmdline_len + 1..f.cmdline_len + 1 + a.len()].copy_from_slice(a);
+                    f.cmdline_len += 1 + a.len();
+                }
+            }
         }
     }
     if !cfg!(all(feature = "threads", feature = "smp")) { want = 1 }

@@ -217,3 +217,18 @@ terminal answers and its network reaches cache.nixos.org (core/tests/demo.mjs:
 ALL PASS). The server image is 589 MB (it carries the tab's image).
 The relay has no accounts: keep the forwarded port on loopback, or behind
 an authentication.
+
+### On Wasmer Edge (`package-nested.sh`)
+
+`package-nested.sh` makes `out/pkg-nested`: the package
+`westixy/nixontab-nested` and an `app.yaml` (proxy mode: nixonwasm forwards
+Edge's port 80 to the guest's 8080 on every address). The relay asks for
+credentials (`nixontab-relay --basic-auth`, HTTP Basic on the site and
+/wisp/): the password is generated into `.secret.nixontab-nested-basicauth`
+and reaches the guest on the kernel's command line (`-- --kernel-arg
+nixontab.basic_auth=…`, read from /proc/cmdline by the service); it is in
+app.yaml's cli_args, never in the package (public). The kernel prints its
+command line in the boot log. Deploy: `cd nixonwasm/out/pkg-nested &&
+wasmer deploy`. Edge's limits (memory, package size, compiler, instance
+lifetime) are not documented; instances stop after a few idle minutes and
+each start boots NixOS again.

@@ -5,6 +5,7 @@
 //   env: BASE_URL=http://127.0.0.1:8080/  a server already running (the nested demo:
 //        nixonwasm serving the site from its guest), instead of starting one;
 //        BOOT_TIMEOUT=<s> (default 300)
+//        BASIC_AUTH=user:password  the server's credentials (HTTP Basic)
 //   env: CHROMIUM=/path/to/chromium  PUPPETEER=/path/to/puppeteer-core (ESM entry)
 //        run under `env -u LD_LIBRARY_PATH` (nixpkgs' Chromium)
 import { spawn } from "node:child_process";
@@ -33,6 +34,10 @@ const errors = [];
 let ok = false;
 try {
   const page = await browser.newPage();
+  if (process.env.BASIC_AUTH) {
+    const [username, ...rest] = process.env.BASIC_AUTH.split(":");
+    await page.authenticate({ username, password: rest.join(":") });
+  }
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !/^\[(host|net)\] /.test(m.text())) errors.push(m.text()); }); // unkernel logs its own lines as errors
   await page.goto(`${base}?fresh`, { waitUntil: "domcontentloaded" });
