@@ -25,13 +25,16 @@
         targets = [ "wasm32-unknown-unknown" ];
       };
 
+      # Parts of the nixontab input by their content only (builtins.path): its
+      # path is a subdirectory of this whole repository, so naming it would make
+      # every change anywhere a new image (and a new upload at deploy).
+      fromNixontab = sub: builtins.path { path = "${nixontab}/${sub}"; name = "nixontab-" + builtins.replaceStrings [ "/" ] [ "-" ] sub; };
+
       # The guest's own flake, shipped to /etc/nixos: nixontab's guest in
       # nix/nixontab/, Mowgli's modules in nix/ (nixpkgs pinned to the same revision).
       guestFlake = pkgs.runCommand "nixontab-etc-nixos" { } ''
         mkdir -p $out/nix/nixontab
-        for f in guest.nix guest-etc.nix persist.nix prompt.nix prompt.bash; do
-          cp ${nixontab}/nix/$f $out/nix/nixontab/$f
-        done
+        cp ${fromNixontab "nix"}/{guest.nix,guest-etc.nix,persist.nix,prompt.nix,prompt.bash} $out/nix/nixontab/
         cp ${./nix/mowgli.nix} $out/nix/mowgli.nix
         cp ${./nix/motd.bash} $out/nix/motd.bash
         cp ${./nix/secrets.nix} $out/nix/secrets.nix
@@ -84,10 +87,10 @@
         });
         agent = wasmCrate { pname = "nixontab-agent"; src = ./agent; wasmName = "nixontab_agent"; };
         shell = wasmCrate { pname = "nixontab-shell"; src = ./shell; wasmName = "nixontab_shell"; };
-        ui = pkgs.callPackage ./nix/ui.nix { inherit nixontab; };
-        server = pkgs.callPackage ./nix/server.nix { inherit nixontab; };
+        ui = pkgs.callPackage ./nix/ui.nix { web = fromNixontab "web/src"; };
+        server = pkgs.callPackage ./nix/server.nix { relay = fromNixontab "relay"; };
         # Statically linked (rustls): copied to a host without Nix (deploy/redeploy.sh).
-        server-static = pkgs.pkgsStatic.callPackage ./nix/server.nix { inherit nixontab; };
+        server-static = pkgs.pkgsStatic.callPackage ./nix/server.nix { relay = fromNixontab "relay"; };
         site = pkgs.callPackage ./nix/site.nix {
           inherit unkernel image agent shell ui;
           imageLean = image-lean;

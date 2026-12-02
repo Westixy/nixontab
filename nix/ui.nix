@@ -1,7 +1,7 @@
 # The workbench UI: ui/ (Vite + monaco-vscode-api) -> static bundle. It
-# imports nixontab's web library (@nixontab/web: ../.nixontab/web, see
-# ui/vite.config.ts): the flake input's source, linked there for the build.
-{ lib, buildNpmPackage, nodejs, nixontab }:
+# imports nixontab's web library (@nixontab/web: ../.nixontab/web/src, see
+# ui/vite.config.ts): `web`, the flake input's web/src, linked there for the build.
+{ lib, buildNpmPackage, nodejs, web }:
 buildNpmPackage {
   pname = "nixontab-ui";
   version = "0.1.0";
@@ -14,7 +14,8 @@ buildNpmPackage {
   npmFlags = [ "--ignore-scripts" ];
   npmBuildScript = "build";
   preBuild = ''
-    ln -sfn ${nixontab} ../.nixontab
+    mkdir -p ../.nixontab/web
+    ln -sfn ${web} ../.nixontab/web/src
   '';
   installPhase = ''
     runHook preInstall
