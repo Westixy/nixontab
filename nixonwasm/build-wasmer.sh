@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # nixonwasm: unkernel's kernel + a WASI host (host/), one module for wasmer.
 #   nix develop -c nixonwasm/build-wasmer.sh [out-dir]
+#   IMAGE=image-server nix develop -c nixonwasm/build-wasmer.sh nixonwasm/out/server   (the nested demo)
 #   wasmer run --llvm --net --volume <out-dir>/boot:/boot <out-dir>/nixonwasm.wasm
 # The kernel's RAM is RAM_MIB (1 GiB): the host lives above it, in the same memory.
 set -euo pipefail
@@ -22,9 +23,14 @@ smp=$(node "$here/kpatch.mjs" "$out/unkernel-smp.wasm" "$out/kernel-smp.patched.
 echo "UP: $up"; echo "SMP: $smp"
 field() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]]))' "$1" "$2"; }
 # The image's command line (its manifest's), as the browser boots it.
-node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1])).cmdline)' "$site/guest/manifest.json" > "$out/boot/cmdline"
+if [ -n "${IMAGE:-}" ]; then
+  # Another of nixontab's images (IMAGE=image-server: the nested demo).
+  nix eval --raw "$here/../core#$IMAGE.cmdline" > "$out/boot/cmdline"
+else
+  node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1])).cmdline)' "$site/guest/manifest.json" > "$out/boot/cmdline"
+fi
 # A real file (wasmer does not follow a link out of the volume).
-img=$(readlink -f "$site/guest/nixos.erofs")
+if [ -n "${IMAGE:-}" ]; then img=$(nix build --no-link --print-out-paths "$here/../core#$IMAGE"); else img=$(readlink -f "$site/guest/nixos.erofs"); fi
 if [ -L "$out/boot/nixos.erofs" ] || ! cmp -s "$img" "$out/boot/nixos.erofs" 2>/dev/null; then
   rm -f "$out/boot/nixos.erofs"; cp "$img" "$out/boot/nixos.erofs"
   chmod u+w "$out/boot/nixos.erofs" # wasmer opens host files read-write (EPERM otherwise); the host only reads it

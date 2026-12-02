@@ -43,6 +43,8 @@ mod sys {
     unsafe extern "C" {
         pub fn sock_open(af: i32, ty: i32, proto: i32, fd: i32) -> i32;
         pub fn sock_connect(fd: i32, addr: i32) -> i32;
+        pub fn sock_bind(fd: i32, addr: i32) -> i32;
+        pub fn sock_listen(fd: i32, backlog: i32) -> i32;
         pub fn resolve(host: i32, len: i32, port: i32, addrs: i32, n: i32, got: i32) -> i32;
     }
     #[link(wasm_import_module = "wasi_snapshot_preview1")]
@@ -51,9 +53,40 @@ mod sys {
         pub fn sock_recv(fd: i32, iovs: i32, n: i32, flags: i32, got: i32, oflags: i32) -> i32;
         pub fn sock_shutdown(fd: i32, how: i32) -> i32;
         pub fn fd_close(fd: i32) -> i32;
+        pub fn sock_accept(fd: i32, flags: i32, ro_fd: i32) -> i32;
+        pub fn fd_fdstat_set_flags(fd: i32, flags: i32) -> i32;
     }
 }
 const EAGAIN: i32 = 6;
+
+// ---------------------------------------------------------------- port forwarding
+// `-- --forward H:G`: the host listens on port H (127.0.0.1, or every address
+// with --listen-any) and each connection goes to the guest's port G
+// (smoltcp connects from 10.0.2.2), as a VM manager's port forwarding.
+const MAX_FORWARDS: usize = 8;
+static mut FORWARDS: [(u16, u16); MAX_FORWARDS] = [(0, 0); MAX_FORWARDS];
+static mut NFORWARDS: usize = 0;
+static mut LISTEN_ANY: bool = false;
+/// A forward asked for on the command line (before the NIC starts).
+pub fn forward(host: u16, guest: u16) {
+    unsafe { if NFORWARDS < MAX_FORWARDS { FORWARDS[NFORWARDS] = (host, guest); NFORWARDS += 1 } }
+}
+pub fn listen_any() { unsafe { LISTEN_ANY = true } }
+
+/// A listening socket on `port` (non-blocking accept), or None.
+fn listen(port: u16) -> Option<i32> {
+    let mut fd = -1i32;
+    if unsafe { sys::sock_open(1, 1, 6, &mut fd as *mut i32 as i32) } != ESUCCESS { return None }
+    let mut a = [0u8; 20];
+    a[0] = 1;
+    a[2..4].copy_from_slice(&port.to_le_bytes());
+    a[4..8].copy_from_slice(if unsafe { LISTEN_ANY } { &[0, 0, 0, 0] } else { &[127, 0, 0, 1] });
+    let ok = unsafe { sys::sock_bind(fd, a.as_ptr() as i32) } == ESUCCESS
+        && unsafe { sys::sock_listen(fd, 64) } == ESUCCESS
+        && unsafe { sys::fd_fdstat_set_flags(fd, 4) } == ESUCCESS;
+    if !ok { unsafe { sys::fd_close(fd) }; return None }
+    Some(fd)
+}
 const RECV_DONT_WAIT: i32 = 1 << 3;
 const SHUT_WR: i32 = 2;
 
@@ -157,6 +190,8 @@ const IRQ_NET: u32 = 4;
 const TCP_BUF: usize = 256 * 1024;
 
 struct Conn { key: (u16, [u8; 4], u16), handle: SocketHandle, fd: i32, host_eof: bool, shut: bool }
+/// A forwarded port: the host's listening socket and the guest's port.
+struct Listener { fd: i32, guest: u16 }
 
 struct Net {
     iface: Interface,
@@ -164,6 +199,8 @@ struct Net {
     from_guest: VecDeque<Vec<u8>>,
     to_guest: VecDeque<Vec<u8>>,
     conns: Vec<Conn>,
+    listeners: Vec<Listener>,
+    next_port: u16,
     dns: SocketHandle,
 }
 static mut NET: Option<Net> = None;
@@ -195,7 +232,14 @@ fn init() -> Net {
     );
     let _ = udp.bind(IpListenEndpoint { addr: Some(IpAddress::Ipv4(v4(DNS))), port: 53 });
     let dns = sockets.add(udp);
-    Net { iface, sockets, from_guest, to_guest, conns: Vec::new(), dns }
+    let mut listeners = Vec::new();
+    for &(h, g) in unsafe { &FORWARDS[..NFORWARDS] } {
+        match listen(h) {
+            Some(fd) => { listeners.push(Listener { fd, guest: g }); crate::log_num("[nixonwasm] forwarding host port ", h as u64); crate::log_num("  to the guest's port ", g as u64); }
+            None => crate::log_num("[nixonwasm] cannot listen on host port ", h as u64),
+        }
+    }
+    Net { iface, sockets, from_guest, to_guest, conns: Vec::new(), dns, listeners, next_port: 49152 }
 }
 
 static mut TRACE: u32 = 0;
@@ -259,6 +303,23 @@ fn from_guest(n: &mut Net, f: &[u8]) {
 pub fn tick() -> bool {
     let Some(n) = net() else { return false };
     let mut buf = [0u8; 16384];
+    // Forwarded ports: new connections become smoltcp clients to the guest.
+    for l in 0..n.listeners.len() {
+        loop {
+            let mut c = -1i32;
+            if unsafe { sys::sock_accept(n.listeners[l].fd, 0, &mut c as *mut i32 as i32) } != ESUCCESS { break }
+            let mut s = tcp::Socket::new(tcp::SocketBuffer::new(vec![0; TCP_BUF]), tcp::SocketBuffer::new(vec![0; TCP_BUF]));
+            let port = n.next_port;
+            n.next_port = if port >= 65000 { 49152 } else { port + 1 };
+            let guest = n.listeners[l].guest;
+            if s.connect(n.iface.context(), (IpAddress::Ipv4(v4(GUEST)), guest), port).is_ok() {
+                let handle = n.sockets.add(s);
+                n.conns.push(Conn { key: (port, GUEST, guest), handle, fd: c, host_eof: false, shut: false });
+            } else {
+                unsafe { sys::fd_close(c) };
+            }
+        }
+    }
     for _ in 0..2 {
         {
             let mut dev = Dev { from_guest: &mut n.from_guest, to_guest: &mut n.to_guest };

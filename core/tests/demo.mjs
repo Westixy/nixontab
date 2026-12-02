@@ -2,6 +2,9 @@
 // /wisp/), it boots the bare NixOS, opens a terminal, and a command typed
 // there runs in the guest (with the network, through the relay).
 // usage: node tests/demo.mjs <site-dir> <nixontab-relay> [out-dir]
+//   env: BASE_URL=http://127.0.0.1:8080/  a server already running (the nested demo:
+//        nixonwasm serving the site from its guest), instead of starting one;
+//        BOOT_TIMEOUT=<s> (default 300)
 //   env: CHROMIUM=/path/to/chromium  PUPPETEER=/path/to/puppeteer-core (ESM entry)
 //        run under `env -u LD_LIBRARY_PATH` (nixpkgs' Chromium)
 import { spawn } from "node:child_process";
@@ -13,8 +16,9 @@ fs.mkdirSync(out, { recursive: true });
 const { default: puppeteer } = await import(process.env.PUPPETEER ?? "puppeteer-core");
 
 const port = 18000 + Math.floor(Math.random() * 1000);
-const server = spawn(relay, ["--site", path.resolve(site), "--listen", `127.0.0.1:${port}`], { stdio: ["ignore", "inherit", "inherit"] });
-await new Promise((r) => setTimeout(r, 1000));
+const base = process.env.BASE_URL ?? `http://127.0.0.1:${port}/`;
+const server = process.env.BASE_URL ? null : spawn(relay, ["--site", path.resolve(site), "--listen", `127.0.0.1:${port}`], { stdio: ["ignore", "inherit", "inherit"] });
+if (server) await new Promise((r) => setTimeout(r, 1000));
 
 const t0 = Date.now();
 const ts = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
@@ -31,8 +35,8 @@ try {
   const page = await browser.newPage();
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !/^\[(host|net)\] /.test(m.text())) errors.push(m.text()); }); // unkernel logs its own lines as errors
-  await page.goto(`http://127.0.0.1:${port}/?fresh`, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".term .xterm", { timeout: 300_000 });
+  await page.goto(`${base}?fresh`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".term .xterm", { timeout: Number(process.env.BOOT_TIMEOUT ?? 300) * 1000 });
   console.log(ts(), "booted:", await page.$eval("#status", (e) => e.textContent));
   await new Promise((r) => setTimeout(r, 2000));
   // Typed in the terminal; its output read back with vm.exec (xterm draws on WebGL: no text in the DOM).
@@ -47,7 +51,7 @@ try {
   if (errors.length) console.log("page errors:", errors.slice(0, 5));
 } finally {
   await browser.close();
-  server.kill();
+  server?.kill();
 }
 console.log(ok ? "ALL PASS" : "FAILED");
 process.exit(ok ? 0 : 1);

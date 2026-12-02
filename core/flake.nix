@@ -15,6 +15,11 @@
       # distribution adds its own modules on top.
       nixosModules.guest = ./nix/guest.nix;
       nixosConfigurations.guest = guest;
+      # The nested demo's server (nix/server-guest.nix): the bare guest serving the site.
+      nixosConfigurations.server = nixpkgs.lib.nixosSystem {
+        specialArgs = { relay = self.packages.${system}.relay-aarch64; site = self.packages.${system}.site; };
+        modules = [ self.nixosModules.guest ./nix/server-guest.nix ];
+      };
 
       lib = {
         # An unkernel distro image (erofs) of a NixOS system built with nixosModules.guest.
@@ -29,6 +34,9 @@
         relay = pkgs.callPackage ./nix/relay.nix { };
         # Static (musl): for a host without Nix (deploy/redeploy.sh).
         relay-static = pkgs.pkgsStatic.callPackage ./nix/relay.nix { };
+        # For the guest (aarch64), cross-compiled: the nested demo's server.
+        relay-aarch64 = pkgs.pkgsCross.aarch64-multiplatform.callPackage ./nix/relay.nix { };
+        image-server = self.lib.mkImage pkgs self.nixosConfigurations.server;
         web = pkgs.callPackage ./nix/web.nix { };
         site = pkgs.callPackage ./nix/site.nix { inherit unkernel image web; };
         default = site;

@@ -191,3 +191,29 @@ function knows its CPU by the host stack it runs on. Secondary CPUs idle in
 atomics of its own (its `core` is built without them): `threadify.mjs`
 swaps the bodies of two stubs (`nixonwasm_atomic_or`, `nixonwasm_wait32`)
 for the real instructions. The one-thread module keeps the one-CPU kernel.
+
+## The nested demo: nixontab served from inside nixonwasm
+
+Linux on wasm serving Linux on wasm. The guest `core#image-server`
+(`core/nix/server-guest.nix`: the bare guest plus `nixontab-relay`, cross-
+compiled for aarch64, serving the demo site on port 8080) runs in nixonwasm
+under wasmer; the host forwards a port to it (`-- --forward H:G`: it listens
+on 127.0.0.1:H, or every address with `--listen-any`, and each connection
+becomes a smoltcp client to 10.0.2.15:G). A browser on that port boots the
+site's NixOS in the tab; its network goes through the relay inside the
+guest, then nixonwasm's gateway, then wasmer's sockets.
+
+```bash
+IMAGE=image-server nix develop -c nixonwasm/build-wasmer.sh nixonwasm/out/server
+cd nixonwasm/out/server
+sleep infinity | wasmer run --llvm --net --volume boot:/boot nixonwasm.wasm -- --cpus 4 --forward 8080:8080
+# then http://127.0.0.1:8080 (core/tests/demo.mjs with BASE_URL=http://127.0.0.1:8080/)
+```
+
+Measured (2026-12-02, wasmer 7.1, 4 CPUs): the site answers ~65 s after
+`wasmer run` (LLVM's compile included), the inner image is served at
+~228 MB/s (50 MB), and in Chromium the tab's NixOS boots in 24 s, its
+terminal answers and its network reaches cache.nixos.org (core/tests/demo.mjs:
+ALL PASS). The server image is 589 MB (it carries the tab's image).
+The relay has no accounts: keep the forwarded port on loopback, or behind
+an authentication.

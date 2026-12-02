@@ -862,7 +862,8 @@ pub extern "C" fn nixonwasm_wait32(addr: i32, expected: i32, timeout_ns: i64) ->
 }
 fn atomic_or(addr: i32, bits: i32) { nixonwasm_atomic_or(addr, bits) }
 
-/// `--cpus N` (default 4 with threads, at most 16; 1 without).
+/// The arguments: `--cpus N` (default 4 with threads, at most 16; 1 without),
+/// `--forward H:G` and `--listen-any` (net.rs).
 #[allow(static_mut_refs)]
 fn cpus_from_args() {
     let mut want = if cfg!(all(feature = "threads", feature = "smp")) { 4 } else { 1 };
@@ -877,10 +878,26 @@ fn cpus_from_args() {
             if arg(i) == b"--cpus" && i + 1 < argc as usize {
                 want = parse_bytes(arg(i + 1)).unwrap_or(want);
             }
+            // --forward H:G (the network's port forwarding), --listen-any.
+            #[cfg(feature = "net")]
+            if arg(i) == b"--forward" && i + 1 < argc as usize {
+                let v = arg(i + 1);
+                if let Some(c) = v.iter().position(|&x| x == b':') {
+                    if let (Some(h), Some(g)) = (parse_port(&v[..c]), parse_port(&v[c + 1..])) { net::forward(h, g) }
+                }
+            }
+            #[cfg(feature = "net")]
+            if arg(i) == b"--listen-any" { net::listen_any() }
         }
     }
     if !cfg!(all(feature = "threads", feature = "smp")) { want = 1 }
     unsafe { CPUS = want.clamp(1, MAX_CPUS) }
+}
+#[allow(dead_code)]
+fn parse_port(b: &[u8]) -> Option<u16> {
+    if b.is_empty() || b.len() > 5 || !b.iter().all(u8::is_ascii_digit) { return None }
+    let n = b.iter().fold(0u32, |n, &c| n * 10 + (c - b'0') as u32);
+    if n == 0 || n > 65535 { None } else { Some(n as u16) }
 }
 fn parse_bytes(b: &[u8]) -> Option<usize> {
     if b.is_empty() || b.len() > 3 || !b.iter().all(u8::is_ascii_digit) { return None }
