@@ -47,6 +47,14 @@ const segs = [];
 const dataParts = [uleb(nseg)];
 for (let i = 0; i < nseg; i++) {
   const kind = readU();
+  if (kind === 1) {
+    // Already passive (the SMP kernel's: its own start function copies them,
+    // once, under its __wasm_init_memory_flag): kept as it is.
+    const len = readU();
+    dataParts.push(Buffer.from([0x01]), uleb(len), src.subarray(p, p + len));
+    p += len;
+    continue;
+  }
   if (kind !== 0) throw new Error(`segment ${i}: kind ${kind}`);
   const at = p;
   if (src[p++] !== 0x41) throw new Error(`segment ${i}: offset is not i32.const`);
@@ -56,7 +64,7 @@ for (let i = 0; i < nseg; i++) {
   off >>>= 0;
   if (src[p++] !== 0x0b) throw new Error(`segment ${i}: offset expression`);
   const len = readU();
-  segs.push({ offset: off, len });
+  segs.push({ index: i, offset: off, len });
   if (process.env.NOPASSIVE) dataParts.push(Buffer.from([0x00]), src.subarray(at, p + len)); // (debugging)
   else dataParts.push(Buffer.from([0x01]), uleb(len), src.subarray(p, p + len));
   p += len;
@@ -72,7 +80,7 @@ for (const s of sections) {
   else emit(s.id, src.subarray(s.start, s.end));
 }
 const patched = Buffer.concat(parts);
-console.log(`memory: imported env.memory, shared, ${min}..65536 pages; ${nseg} data segments passive`);
+console.log(`memory: imported env.memory, shared, ${min}..65536 pages; ${segs.length} of ${nseg} data segments made passive`);
 
 // ---------------------------------------------------------------- functions
 // What the kernel and the host use, nothing newer (Features.All would emit,
@@ -90,7 +98,7 @@ const exportTarget = (name) => {
   throw new Error(`no export ${name}`);
 };
 const memName = exportTarget("memory");
-const segName = (i) => b.getDataSegmentInfo ? m.getDataSegmentInfo(m.getDataSegmentByIndex(i)).name : String(i);
+const segName = (i) => m.getDataSegmentInfo(m.getDataSegmentByIndex(i)).name;
 
 // The kernel's own start function (__wasm_init_memory: it clears its .bss)
 // would run at every instantiation, so in every new thread, over the running
@@ -101,8 +109,8 @@ if (startFn) b._BinaryenSetStart(m.ptr, 0);
 
 // Copy them once, first thing in _start (only the main thread runs _start).
 const init = process.env.NOPASSIVE ? m.nop() : m.block(null, [
-  ...segs.map((s, i) => m.memory.init(segName(i), m.i32.const(s.offset), m.i32.const(0), m.i32.const(s.len), memName)),
-  ...segs.map((_, i) => m.data.drop(segName(i))),
+  ...segs.map((s) => m.memory.init(segName(s.index), m.i32.const(s.offset), m.i32.const(0), m.i32.const(s.len), memName)),
+  ...segs.map((s) => m.data.drop(segName(s.index))),
   ...(kernelInit ? [m.call(kernelInit, [], b.none)] : []),
 ]);
 m.addFunction("nixonwasm_init_memory", b.none, b.none, [], init);
@@ -128,6 +136,11 @@ m.addFunction("wasi_thread_start", b.createType([b.i32, b.i32]), b.none, [], m.b
   m.call(exportTarget("nixonwasm_thread_main"), [m.local.get(0, b.i32), m.local.get(1, b.i32)], b.none),
 ]));
 m.addFunctionExport("wasi_thread_start", "wasi_thread_start");
+
+// The host's atomics (built without the atomics feature): their real bodies.
+const setBody = (exp, body) => b.Function.setBody(m.getFunction(exportTarget(exp)), body);
+setBody("nixonwasm_atomic_or", m.drop(m.i32.atomic.rmw.or(0, m.local.get(0, b.i32), m.local.get(1, b.i32), memName)));
+setBody("nixonwasm_wait32", m.memory.atomic.wait32(m.local.get(0, b.i32), m.local.get(1, b.i32), m.local.get(2, b.i64), memName));
 
 if (!m.validate()) throw new Error("the transformed module does not validate");
 fs.writeFileSync(outp, m.emitBinary());

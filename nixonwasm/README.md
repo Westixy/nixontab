@@ -38,6 +38,13 @@ into one 15 MB module whose imports are WASI preview 1 and wasi-threads
   and Nix: `nix copy --from https://cache.nixos.org` of `hello` in 2 s, then
   it runs. No UDP besides DNS/DHCP, no ICMP, no IPv6; a connect blocks the
   machine for its round trip (to make asynchronous).
+- **Several CPUs** (`nixonwasm.wasm`, `nixonwasm-wasi.wasm`: unkernel's SMP
+  kernel, `-- --cpus N`, 4 by default, 16 at most): wasmtime and wasmer
+  bring up 4 CPUs; 4 busy bash loops take 6.7 s on 4 CPUs against 26 s on
+  one (wasmtime), 5.5 s under wasmer.
+- **Persistence**: mount a directory at `/data` (`--volume ./nixonwasm-data:/data`);
+  the first run makes `data.img` there (4 GiB, sparse) from unkernel's
+  template; `/home`, `/root`, `/etc/nixos` and the Nix store cache are kept.
 - **wasmi 1.0.9** (interpreter, `nixonwasm-1t.wasm`): runs, but ~15-30x
   slower: the kernel and initramfs in under a second, systemd at 140 s, and
   12 minutes were not enough to reach the console (the activation's user
@@ -47,7 +54,7 @@ into one 15 MB module whose imports are WASI preview 1 and wasi-threads
 ```bash
 nix develop -c nixonwasm/build-wasmer.sh            # -> nixonwasm/out/w/{nixonwasm.wasm,nixonwasm-1t.wasm,boot/}
 cd nixonwasm/out/w
-wasmer run --llvm --net --volume boot:/boot nixonwasm.wasm
+wasmer run --llvm --net --volume boot:/boot --volume data:/data nixonwasm.wasm -- --cpus 4
 wasmtime run -W threads=y,shared-memory=y,max-memory-size=4294967296 -S threads=y --dir boot::/boot nixonwasm-wasi.wasm  # (no network)
 wasmi_cli --dir boot nixonwasm-1t.wasm
 ```
@@ -165,3 +172,22 @@ The guest's NIC offloads checksums: smoltcp verifies none on the way in
 (else it drops every TCP segment silently). WASIX ABI checked with
 `probe/` (a socket probe): `__wasi_addr_port_t` = tag @0 (1 = inet4), port
 little-endian @2, octets @4, 20 bytes; `resolve` entries 18 bytes, octets @2.
+
+## Several CPUs (feature `smp`)
+
+unkernel's bundle carries a patch from its one-CPU kernel to an SMP one;
+`smpkernel.mjs` runs unkernel's own code to apply it. That kernel imports a
+shared memory, copies its data once (its start function, under
+`__wasm_init_memory_flag`), and starts CPU n with `wasm_cpu_start(n, idle)`:
+the host spawns a thread (wasi-threads; every thread a new instance on the
+same memory) that enters `kw_secondary_entry(idle)`. Each CPU runs its own
+tasks as Asyncify coroutines, in its own table: the kernel resumes a task
+only on the CPU that holds its stack, and moves one by starting it fresh
+elsewhere (`ret_from_fork`) and telling the old CPU to drop its stack
+(`wasm_stack_drop`), as unkernel's JS host does with JSPI stacks. A host
+function knows its CPU by the host stack it runs on. Secondary CPUs idle in
+`memory.atomic.wait32` (the kernel's own); CPU 0 idles in its poll loop on
+`wait32` over its IRQ word, so an IPI wakes it at once. The host has no
+atomics of its own (its `core` is built without them): `threadify.mjs`
+swaps the bodies of two stubs (`nixonwasm_atomic_or`, `nixonwasm_wait32`)
+for the real instructions. The one-thread module keeps the one-CPU kernel.

@@ -12,8 +12,15 @@ mkdir -p "$out/boot"
 unkernel=$(nix build --no-link --print-out-paths "$here/../core#unkernel")
 site=$(nix build --no-link --print-out-paths "$here/../core#site")
 
-echo "== kernel: imports to the host, RAM $ram_mib MiB, boot files"
-node "$here/kpatch.mjs" "$unkernel/dist/unkernel.wasm" "$out/kernel.patched.wasm" "$pages" "$out/boot"
+# Two kernels from unkernel's bundle: one CPU (UP), and the SMP one its own
+# patch makes (smpkernel.mjs). Each: imports to the host, the RAM as a
+# constant, the boot files; its addresses (JSON) go to the host's build.
+echo "== kernels: imports to the host, RAM $ram_mib MiB, boot files"
+node "$here/smpkernel.mjs" "$unkernel/dist" "$out/unkernel-smp.wasm"
+up=$(node "$here/kpatch.mjs" "$unkernel/dist/unkernel.wasm" "$out/kernel-up.patched.wasm" "$pages" "$out/boot")
+smp=$(node "$here/kpatch.mjs" "$out/unkernel-smp.wasm" "$out/kernel-smp.patched.wasm" "$pages" "$out/boot")
+echo "UP: $up"; echo "SMP: $smp"
+field() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]]))' "$1" "$2"; }
 # The image's command line (its manifest's), as the browser boots it.
 node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1])).cmdline)' "$site/guest/manifest.json" > "$out/boot/cmdline"
 # A real file (wasmer does not follow a link out of the volume).
@@ -26,33 +33,38 @@ fi
 # The data disk, once (DATA_GIB, 4 GiB by default; sparse).
 node "$here/mkdata.mjs" "$out/boot/datadisk.kwsparse" "$out/boot/data.img" "${DATA_GIB:-4}"
 
-echo "== kernel: asyncify on its task switch"
-wasm-opt "$out/kernel.patched.wasm" --all-features \
-  --asyncify --pass-arg=asyncify-imports@host.wasm_switch_to -O1 -o "$out/kernel.async.wasm"
+echo "== kernels: asyncify on their task switch"
+for k in up smp; do
+  wasm-opt "$out/kernel-$k.patched.wasm" --all-features \
+    --asyncify --pass-arg=asyncify-imports@host.wasm_switch_to -O1 -o "$out/kernel-$k.async.wasm"
+done
 
-# Three hosts, one kernel:
-#   nixonwasm.wasm       threads + network (WASIX sockets): wasmer run --llvm --net
-#   nixonwasm-wasi.wasm  threads, no network (WASI only): wasmtime -S threads
-#   nixonwasm-1t.wasm    one thread, no network: wasmi…
+# Three modules:
+#   nixonwasm.wasm       SMP kernel, threads, network (WASIX sockets): wasmer run --llvm --net
+#   nixonwasm-wasi.wasm  SMP kernel, threads, no network (WASI only): wasmtime -S threads
+#   nixonwasm-1t.wasm    one CPU, one thread, no network: wasmi…
 echo "== hosts"
-host() { # <name> <cargo args…>
-  local name=$1; shift
-  (cd "$here/host" && RUSTFLAGS="-C link-arg=--global-base=$((ram_mib * 1048576)) -C link-arg=--max-memory=4294967296 -C link-arg=--no-stack-first" \
+host() { # <name> <kernel JSON> <cargo args…>
+  local name=$1 k=$2; shift 2
+  (cd "$here/host" && KW_IRQ_ADDR=$(field "$k" irqAddr) KW_INIT_FLAG=$(field "$k" initFlag) \
+    RUSTFLAGS="-C link-arg=--global-base=$((ram_mib * 1048576)) -C link-arg=--max-memory=4294967296 -C link-arg=--no-stack-first" \
     cargo build --release --target wasm32-unknown-unknown --target-dir "target/$name" "$@")
   cp "$here/host/target/$name/wasm32-unknown-unknown/release/nixonwasm_host.wasm" "$out/host-$name.wasm"
 }
-host net --features net
-host wasi
-host 1t --no-default-features
+host net "$smp" --features smp,net
+host wasi "$smp" --features smp
+host 1t "$up" --no-default-features
 
 (cd "$here/tools" && [ -d node_modules/binaryen ] || npm install --ignore-scripts --no-audit --no-fund)
-for v in net wasi 1t; do
-  echo "== merge ($v)"
-  wasm-merge --all-features "$out/host-$v.wasm" host "$out/kernel.async.wasm" kernel -o "$out/merged-$v.wasm"
-done
-echo "== threads (wasi-threads: shared memory, passive data, wasi_thread_start)"
+merge() { # <host> <kernel> <out>
+  echo "== merge ($1 + kernel-$2)"
+  wasm-merge --all-features "$out/host-$1.wasm" host "$out/kernel-$2.async.wasm" kernel -o "$3"
+}
+merge net smp "$out/merged-net.wasm"
+merge wasi smp "$out/merged-wasi.wasm"
+merge 1t up "$out/nixonwasm-1t.wasm"
+echo "== threads (wasi-threads: shared memory, passive data, wasi_thread_start, atomics)"
 node "$here/tools/threadify.mjs" "$out/merged-net.wasm" "$out/nixonwasm.wasm"
 node "$here/tools/threadify.mjs" "$out/merged-wasi.wasm" "$out/nixonwasm-wasi.wasm"
-mv "$out/merged-1t.wasm" "$out/nixonwasm-1t.wasm"
-rm -f "$out/merged-net.wasm" "$out/merged-wasi.wasm" "$out/merged.wasm" "$out/host.wasm" "$out/host-1t.wasm" "$out/kernel.patched.wasm"
+rm -f "$out"/merged-*.wasm "$out"/host-*.wasm "$out"/kernel-*.patched.wasm "$out/kernel.async.wasm" "$out/kernel.patched.wasm" "$out/merged.wasm"
 ls -la "$out"/nixonwasm*.wasm

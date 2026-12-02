@@ -12,6 +12,7 @@
 // usage: node kpatch.mjs unkernel.wasm out.wasm <ram-pages> <boot-dir>
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 
 const [inp, outp, pagesArg, bootDir] = process.argv.slice(2);
 const pages = Number(pagesArg);
@@ -36,6 +37,7 @@ const sec = (id) => sections.find((s) => s.id === id);
 
 // Imports.
 let importedFuncs = 0, importedGlobals = 0;
+let sharedMemory = false;
 const imports = [];
 {
   const s = sec(2); p = s.start;
@@ -44,7 +46,12 @@ const imports = [];
     const mod = readStr(), name = readStr(); const descStart = p; const kind = b[p++];
     if (kind === 0) { readU(); importedFuncs++; }
     else if (kind === 1) { p++; const f = b[p++]; readU(); if (f & 1) readU(); }
-    else if (kind === 2) { const f = b[p++]; readU(); if (f & 1) readU(); }
+    else if (kind === 2) {
+      // A shared memory (the SMP kernel): imported unshared here, so wasm-merge
+      // can link it to the host's; threadify.mjs makes the merged one shared.
+      if (b[p] & 2) { b[p] &= ~2; sharedMemory = true; }
+      const f = b[p++]; readU(); if (f & 1) readU();
+    }
     else if (kind === 3) { p += 2; importedGlobals++; }
     else throw new Error(`import kind ${kind}`);
     imports.push({ mod, name, desc: b.subarray(descStart, p) });
@@ -59,7 +66,7 @@ const newImports = Buffer.concat([uleb(imports.length), ...imports.map(({ mod, n
 })]);
 
 // Globals: append the RAM size (i32 pages, immutable).
-let ramGlobal, irqAddr;
+let ramGlobal, irqAddr, initFlag;
 const globalsInit = [];
 const newGlobals = (() => {
   const s = sec(6); p = s.start;
@@ -86,6 +93,7 @@ const newExports = (() => {
     const name = readStr(); const kind = b[p++]; const idx = readU();
     if (name === "_start" && kind === 0) startFunc = idx;
     if (name === "wasm_host_irqs" && kind === 3) irqAddr = globalsInit[idx - importedGlobals];
+    if (name === "__wasm_init_memory_flag" && kind === 3) initFlag = globalsInit[idx - importedGlobals];
     out.push(str(name === "_start" ? "kw_start" : name), Buffer.from([kind]), uleb(idx));
   }
   return Buffer.concat(out);
@@ -115,7 +123,11 @@ for (const s of sections.filter((s) => s.id === 0)) {
   p = s.start; const name = readStr();
   if (name === "unkernel.initrd") fs.writeFileSync(path.join(bootDir, "initrd"), b.subarray(p, s.end));
   if (name === "unkernel.cmdline") fs.writeFileSync(path.join(bootDir, "cmdline.bundled"), b.subarray(p, s.end));
-  if (name === "unkernel.datadisk") fs.writeFileSync(path.join(bootDir, "datadisk.kwsparse"), b.subarray(p, s.end));
+  // The data disk's template, gunzipped: the host reads it as it is (no_std, no zlib).
+  if (name === "unkernel.datadisk") {
+    const t = b.subarray(p, s.end);
+    fs.writeFileSync(path.join(bootDir, "datadisk.kwsparse"), t[0] === 0x1f && t[1] === 0x8b ? zlib.gunzipSync(t) : t);
+  }
 }
 
 const replaced = { 2: newImports, 6: newGlobals, 7: newExports, 10: newCode };
@@ -129,4 +141,4 @@ for (const s of sections) {
   parts.push(Buffer.from([s.id]), uleb(body.length), body);
 }
 fs.writeFileSync(outp, Buffer.concat(parts));
-console.log(JSON.stringify({ ramPages: pages, ramGlobal, irqAddr: Number(irqAddr), importedFuncs, startFunc }));
+console.log(JSON.stringify({ ramPages: pages, ramGlobal, irqAddr: Number(irqAddr), initFlag: initFlag === undefined ? 0 : Number(initFlag), sharedMemory, importedFuncs, startFunc }));

@@ -36,6 +36,14 @@ unsafe extern "C" {
     fn asyncify_stop_rewind();
     fn asyncify_get_state() -> i32;
 }
+// Only the SMP kernel has it (feature "smp").
+#[cfg(feature = "smp")]
+#[link(wasm_import_module = "kernel")]
+unsafe extern "C" {
+    fn kw_secondary_entry(idle: i64);
+}
+#[cfg(not(feature = "smp"))]
+unsafe fn kw_secondary_entry(_: i64) { die("no SMP kernel") }
 
 // ---------------------------------------------------------------- real WASI
 mod wasi {
@@ -46,6 +54,9 @@ mod wasi {
         pub fn fd_pread(fd: i32, iovs: i32, n: i32, off: i64, nread: i32) -> i32;
         pub fn fd_pwrite(fd: i32, iovs: i32, n: i32, off: i64, nwritten: i32) -> i32;
         pub fn fd_datasync(fd: i32) -> i32;
+        pub fn args_sizes_get(argc: i32, size: i32) -> i32;
+        pub fn args_get(argv: i32, buf: i32) -> i32;
+        pub fn fd_filestat_set_size(fd: i32, size: i64) -> i32;
         pub fn fd_close(fd: i32) -> i32;
         pub fn fd_fdstat_set_flags(fd: i32, flags: i32) -> i32;
         pub fn fd_filestat_get(fd: i32, buf: i32) -> i32;
@@ -73,8 +84,18 @@ const DEBUG: bool = false;
 const UNWINDING: i32 = 1;
 const REWINDING: i32 = 2;
 
-/// The kernel's IRQ word (its export wasm_host_irqs; kpatch.mjs prints it).
-const IRQ_ADDR: usize = 1_633_792;
+/// The kernel's addresses, from kpatch.mjs at build (build-wasmer.sh): CPU 0's
+/// IRQ word (its export wasm_host_irqs) and, SMP only, the word that says
+/// its data is in place (__wasm_init_memory_flag; 0: none).
+const IRQ_ADDR: usize = parse(env!("KW_IRQ_ADDR"));
+const KW_INIT_FLAG: usize = parse(env!("KW_INIT_FLAG"));
+const fn parse(s: &str) -> usize {
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut n = 0usize;
+    while i < b.len() { n = n * 10 + (b[i] - b'0') as usize; i += 1 }
+    n
+}
 const IRQ_CONSOLE: u32 = 2;
 
 /// A saved stack (at most ~2.6 KiB measured; asyncify traps past the end).
@@ -121,9 +142,15 @@ fn grow(bytes: usize) -> usize {
     old * 65536
 }
 
-// ---------------------------------------------------------------- tasks
+// ---------------------------------------------------------------- tasks, per CPU
+// Each CPU (CPU 0: the main thread; the others: a thread each, a new
+// instance of this module) runs its kernel tasks as Asyncify coroutines. A
+// task's saved stack belongs to the CPU that runs it: the kernel moves a
+// task only by starting it fresh on the other CPU (ret_from_fork) and
+// telling the old one to drop its stack (wasm_stack_drop), as unkernel's
+// host does with JSPI stacks.
 #[derive(Clone, Copy)]
-enum Root { Start, Fork(i64, i64) }
+enum Root { Start, Fork(i64, i64), Secondary(i64) }
 
 #[derive(Clone, Copy)]
 struct Task {
@@ -144,17 +171,26 @@ struct Sched {
     switches: u64,
 }
 
-static mut S: Sched = Sched {
-    tasks: [Task { key: 0, root: Root::Start, buf: 0, resume: 0, live: false }; MAX_TASKS],
-    current: 0,
-    free_bufs: [0; MAX_TASKS],
-    nfree: 0,
-    pending: None,
-    switches: 0,
-};
+const MAX_CPUS: usize = 16;
+const IDLE_TASK: Task = Task { key: 0, root: Root::Start, buf: 0, resume: 0, live: false };
+const NEW_SCHED: Sched = Sched { tasks: [IDLE_TASK; MAX_TASKS], current: 0, free_bufs: [0; MAX_TASKS], nfree: 0, pending: None, switches: 0 };
+static mut SCHEDS: [Sched; MAX_CPUS] = [NEW_SCHED; MAX_CPUS];
+/// Each secondary CPU's host stack (lo, hi): how a host function knows its CPU.
+static mut CPU_STACKS: [(usize, usize); MAX_CPUS] = [(0, 0); MAX_CPUS];
+/// The CPUs offered to the kernel (--cpus N; 1 without threads).
+static mut CPUS: usize = 1;
+const CPU_STACK: usize = 256 * 1024;
+
+/// The CPU this code runs on: the one whose host stack holds this frame.
+#[allow(static_mut_refs)]
+fn cpu() -> usize {
+    let probe = 0u8;
+    let sp = &probe as *const u8 as usize;
+    unsafe { (1..MAX_CPUS).find(|&c| CPU_STACKS[c].0 <= sp && sp < CPU_STACKS[c].1).unwrap_or(0) }
+}
 
 #[allow(static_mut_refs)]
-fn sched() -> &'static mut Sched { unsafe { &mut S } }
+fn sched() -> &'static mut Sched { unsafe { &mut SCHEDS[cpu()] } }
 
 fn new_buf() -> usize {
     let s = sched();
@@ -169,14 +205,26 @@ fn new_task(root: Root) -> usize {
     i
 }
 
+/// Forget a task's saved stack on this CPU (it starts afresh elsewhere, or here).
+fn drop_task(key: i64, except: usize) {
+    let s = sched();
+    for i in 0..MAX_TASKS {
+        if i != except && s.tasks[i].live && s.tasks[i].key == key {
+            s.tasks[i].live = false;
+            s.free_bufs[s.nfree] = s.tasks[i].buf;
+            s.nfree += 1;
+        }
+    }
+}
+
 fn find(key: i64) -> usize {
     sched().tasks.iter().position(|t| t.live && t.key == key).unwrap_or_else(|| die("switch to an unknown task"))
 }
 
-/// The kernel runs here: one task at a time, each to its next switch.
-fn run() -> ! {
+/// A CPU runs here: one task at a time, each to its next switch.
+fn run(first: Root) -> ! {
     let s = sched();
-    s.current = new_task(Root::Start);
+    s.current = new_task(first);
     let mut rewinding = false;
     loop {
         let t = s.tasks[s.current];
@@ -185,9 +233,14 @@ fn run() -> ! {
         match t.root {
             Root::Start => unsafe { kw_start() },
             Root::Fork(prev, next) => unsafe { ret_from_fork(prev, next) },
+            Root::Secondary(idle) => unsafe { kw_secondary_entry(idle) },
         }
         if unsafe { asyncify_get_state() } != UNWINDING {
-            die(match t.root { Root::Start => "kw_start returned", Root::Fork(..) => "a task returned from ret_from_fork" });
+            die(match t.root {
+                Root::Start => "kw_start returned",
+                Root::Fork(..) => "a task returned from ret_from_fork",
+                Root::Secondary(_) => "kw_secondary_entry returned",
+            });
         }
         unsafe { asyncify_stop_unwind() };
         let (prev, next, is_new, prev_dead) = s.pending.take().unwrap_or_else(|| die("unwound without a switch"));
@@ -202,6 +255,8 @@ fn run() -> ! {
             s.nfree += 1;
         }
         if is_new {
+            // A fresh start: an older stack of the same task here never runs again.
+            drop_task(next, usize::MAX);
             let i = new_task(Root::Fork(prev, next));
             s.tasks[i].key = next;
             s.current = i;
@@ -230,6 +285,60 @@ pub extern "C" fn wasm_switch_to(prev: i64, next: i64, is_new: i32, prev_dead: i
         asyncify_start_unwind(buf as i32);
     }
     0
+}
+
+/// The task started on a fresh stack on another CPU: its old one here never runs again.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_stack_drop(task: i64) {
+    let cur = sched().current;
+    drop_task(task, cur);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_cpu_count() -> i32 { unsafe { CPUS as i32 } }
+
+/// The SMP kernel's word that says its data is in place (2): secondaries check it.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_init_flag() -> i64 { KW_INIT_FLAG as i64 }
+
+/// Start CPU `cpu` on the idle task `idle`: a thread (wasi-threads) that
+/// enters kw_secondary_entry. -ENOSYS (-38) when it cannot.
+#[unsafe(no_mangle)]
+#[allow(static_mut_refs)]
+pub extern "C" fn wasm_cpu_start(cpu: i32, idle: i64) -> i32 {
+    let c = cpu as usize;
+    if cpu < 1 || c >= unsafe { CPUS } || c >= MAX_CPUS || KW_INIT_FLAG == 0 { return -38 }
+    if unsafe { rd32(KW_INIT_FLAG) } != 2 { log("[nixonwasm] a CPU before the kernel's data is in place\n"); return -38 }
+    let stack = grow(CPU_STACK);
+    unsafe { CPU_STACKS[c] = (stack, stack + CPU_STACK) };
+    let ts = thread_start(stack, CPU_STACK, THREAD_CPU, c as u32, idle);
+    if spawn(ts) > 0 { 0 } else { unsafe { CPU_STACKS[c] = (0, 0) }; -38 }
+}
+
+// The start argument of a thread (wasi-threads): a WASIX ThreadStart (64
+// bytes, wasm32) at the top of its stack, which wasmer reads (stack_upper
+// @0, stack_size @56; wasmtime passes it as it is), and ours in its
+// reserved words: what the thread is (@16), its CPU (@20), the idle task (@24).
+const THREAD_READER: u32 = 1;
+const THREAD_CPU: u32 = 2;
+fn thread_start(stack: usize, size: usize, kind: u32, cpu: u32, idle: i64) -> usize {
+    let ts = stack + size - 64;
+    unsafe {
+        for i in (0..64).step_by(4) { wr32(ts + i, 0) }
+        wr32(ts, ts as u32);
+        wr32(ts + 56, (size - 64) as u32);
+        wr32(ts + 16, kind);
+        wr32(ts + 20, cpu);
+        wr64(ts + 24, idle as u64);
+    }
+    ts
+}
+
+fn spawn(ts: usize) -> i32 {
+    #[cfg(feature = "threads")]
+    return unsafe { threads::thread_spawn(ts as i32) };
+    #[cfg(not(feature = "threads"))]
+    { let _ = ts; -1 }
 }
 
 // ---------------------------------------------------------------- boot files
@@ -327,9 +436,10 @@ fn setup() {
     if root < 0 { log_num("[nixonwasm] nixos.erofs: errno ", unsafe { LAST_ERR } as u64); die("no nixos.erofs in the boot directory") }
     unsafe { DISKS[0] = Disk { fd: root, size: size_of(root), rw: false } }
     // The data disk, if there is one (else: the changes are lost at exit).
-    let data = open_rw("data.img");
-    if data >= 0 { unsafe { DISKS[1] = Disk { fd: data, size: size_of(data), rw: true } } }
-    else { log("[nixonwasm] no data.img: nothing is kept\n") }
+    match open_data() {
+        Some(data) => unsafe { DISKS[1] = Disk { fd: data, size: size_of(data), rw: true } },
+        None => log("[nixonwasm] no data disk: nothing is kept (mount a directory at /data to keep it)\n"),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -337,25 +447,14 @@ pub extern "C" fn _start() {
     // The console's input: a thread of its own reads stdin, blocking (wasi-threads);
     // without threads, a non-blocking stdin, else a zero-timeout poll before each read.
     setup(); // (every file opened first: see setup)
+    cpus_from_args();
     let stack = grow(READER_STACK);
-    // The start argument: a WASIX ThreadStart (64 bytes, wasm32) at the top of the
-    // thread's stack, which wasmer reads (stack_upper , stack_size );
-    // wasmtime passes it as it is. wasi_thread_start makes it the stack pointer.
-    let ts = stack + READER_STACK - 64;
-    unsafe {
-        for i in (0..64).step_by(4) { wr32(ts + i, 0) }
-        wr32(ts, ts as u32);
-        wr32(ts + 56, (READER_STACK - 64) as u32);
-    }
-    #[cfg(feature = "threads")]
-    let tid = unsafe { threads::thread_spawn(ts as i32) };
-    #[cfg(not(feature = "threads"))]
-    let tid = { let _ = ts; -1 };
+    let tid = spawn(thread_start(stack, READER_STACK, THREAD_READER, 0, 0));
     if tid > 0 { unsafe { READER_ON = true } }
     else if unsafe { wasi::fd_fdstat_set_flags(0, 4) } != ESUCCESS { unsafe { STDIN_NB = false } }
     if DEBUG { log_num("[nixonwasm] stdin reader thread: ", tid as u64); }
-    log("[nixonwasm] booting the kernel (unkernel, interpreted, one CPU)\n");
-    run()
+    log_num("[nixonwasm] booting the kernel (unkernel, interpreted); CPUs: ", unsafe { CPUS } as u64);
+    run(Root::Start)
 }
 
 // ---------------------------------------------------------------- the kernel's WASI
@@ -481,7 +580,12 @@ fn pump_ring() -> bool {
 /// its stack, then calls this): blocking reads into RING until EOF.
 #[unsafe(no_mangle)]
 #[allow(static_mut_refs)]
-pub extern "C" fn nixonwasm_thread_main(_tid: i32, _arg: i32) {
+pub extern "C" fn nixonwasm_thread_main(_tid: i32, arg: i32) {
+    // A CPU (wasm_cpu_start), or the stdin reader.
+    let ts = arg as usize;
+    if unsafe { rd32(ts + 16) } == THREAD_CPU {
+        run(Root::Secondary(unsafe { rd64(ts + 24) } as i64));
+    }
     let mut buf = [0u8; 1024];
     loop {
         let iov = [buf.as_mut_ptr() as u32, buf.len() as u32];
@@ -704,7 +808,10 @@ pub extern "C" fn k_poll_oneoff(inp: i32, out: i32, nsubs: i32, nevents: i32) ->
             unsafe { wr32(nevents as usize, k as u32) };
             return ESUCCESS;
         }
-        sleep_ns(wait);
+        // Asleep until the next deadline or slice, or until another CPU (or the
+        // host) raises one of CPU 0's interrupts.
+        if unsafe { rd32(IRQ_ADDR) } != 0 { unsafe { wr32(nevents as usize, k as u32) }; return ESUCCESS }
+        nixonwasm_wait32(IRQ_ADDR as i32, 0, wait as i64);
     }
 }
 
@@ -734,7 +841,50 @@ fn sleep_ns(ns: u64) {
 }
 
 fn raise_irq(bits: u32) {
-    unsafe { wr32(IRQ_ADDR, rd32(IRQ_ADDR) | bits) }
+    atomic_or(IRQ_ADDR as i32, bits as i32)
+}
+
+// Atomics: this crate is built without the atomics feature (its core is not),
+// so threadify.mjs replaces these two bodies with the real instructions
+// (i32.atomic.rmw.or; memory.atomic.wait32) once the memory is shared. As
+// they are (one thread, unshared memory): plain code.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn nixonwasm_atomic_or(addr: i32, bits: i32) {
+    unsafe { ptr::write_volatile(addr as usize as *mut u32, ptr::read_volatile(addr as usize as *const u32) | bits as u32) }
+}
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn nixonwasm_wait32(addr: i32, expected: i32, timeout_ns: i64) -> i32 {
+    if unsafe { ptr::read_volatile(addr as usize as *const i32) } != expected { return 1 }
+    sleep_ns(timeout_ns as u64);
+    2
+}
+fn atomic_or(addr: i32, bits: i32) { nixonwasm_atomic_or(addr, bits) }
+
+/// `--cpus N` (default 4 with threads, at most 16; 1 without).
+#[allow(static_mut_refs)]
+fn cpus_from_args() {
+    let mut want = if cfg!(all(feature = "threads", feature = "smp")) { 4 } else { 1 };
+    let (mut argc, mut size) = (0u32, 0u32);
+    unsafe { wasi::args_sizes_get(&mut argc as *mut u32 as i32, &mut size as *mut u32 as i32) };
+    if argc <= 32 && size <= 4096 {
+        let mut argv = [0u32; 32];
+        let mut buf = [0u8; 4096];
+        unsafe { wasi::args_get(argv.as_mut_ptr() as i32, buf.as_mut_ptr() as i32) };
+        let arg = |i: usize| { let p = argv[i] as usize; let s = unsafe { core::slice::from_raw_parts(p as *const u8, 64) }; &s[..s.iter().position(|&c| c == 0).unwrap_or(0)] };
+        for i in 0..argc as usize {
+            if arg(i) == b"--cpus" && i + 1 < argc as usize {
+                want = parse_bytes(arg(i + 1)).unwrap_or(want);
+            }
+        }
+    }
+    if !cfg!(all(feature = "threads", feature = "smp")) { want = 1 }
+    unsafe { CPUS = want.clamp(1, MAX_CPUS) }
+}
+fn parse_bytes(b: &[u8]) -> Option<usize> {
+    if b.is_empty() || b.len() > 3 || !b.iter().all(u8::is_ascii_digit) { return None }
+    Some(b.iter().fold(0, |n, &c| n * 10 + (c - b'0') as usize))
 }
 
 // ---------------------------------------------------------------- unkernel's host functions
@@ -920,4 +1070,73 @@ pub extern "C" fn wasm_driver_net_recv(buf: i64, max: i64) -> i64 {
     return net::net_recv(buf, max);
     #[cfg(not(feature = "net"))]
     { let _ = (buf, max); 0 }
+}
+
+// ---------------------------------------------------------------- the data disk
+/// A path under a preopen, raw (no boot prefix): the fd, or -1.
+fn open_at(dir: i32, path: &[u8], oflags: i32, rights: i64) -> i32 {
+    let mut fd = -1i32;
+    let r = unsafe { wasi::path_open(dir, 1, path.as_ptr() as i32, path.len() as i32, oflags, rights, rights, 0, &mut fd as *mut i32 as i32) };
+    if r != ESUCCESS { unsafe { LAST_ERR = r } -1 } else { fd }
+}
+
+const O_CREAT: i32 = 1;
+const O_DIRECTORY: i32 = 2;
+const O_EXCL: i32 = 4;
+/// Read-write, and set its size.
+const RIGHTS_DATA: i64 = RIGHTS_RW | (1 << 22);
+const DATA_BYTES: u64 = 4 << 30;
+static mut BLOCK: [u8; 65536] = [0; 65536];
+
+/// The data disk (wda's companion, /data in the guest: the user's state and
+/// the Nix store cache): `data.img` in a `data/` directory the user mounted
+/// (`wasmer run … --volume <dir>:/data`), made there from the template
+/// (boot/datadisk.kwsparse, unkernel's, gunzipped at build) the first time;
+/// else `data.img` next to the boot files (build-wasmer.sh's mkdata.mjs).
+/// None: the changes are lost at exit.
+fn open_data() -> Option<i32> {
+    let mut pre = [0u32; 2];
+    for dir in 3..64 {
+        if unsafe { wasi::fd_prestat_get(dir, pre.as_mut_ptr() as i32) } != ESUCCESS || pre[0] != 0 { continue }
+        let fd = open_at(dir, b"data/data.img", 0, RIGHTS_DATA);
+        if fd >= 0 { return Some(fd) }
+        let d = open_at(dir, b"data", O_DIRECTORY, RIGHTS_READ);
+        if d < 0 { continue }
+        unsafe { wasi::fd_close(d) };
+        let fd = open_at(dir, b"data/data.img", O_CREAT | O_EXCL, RIGHTS_DATA);
+        if fd < 0 { log_num("[nixonwasm] cannot make data/data.img: errno ", unsafe { LAST_ERR } as u64); continue }
+        if make_data(fd) { return Some(fd) }
+        unsafe { wasi::fd_close(fd) };
+        return None;
+    }
+    let fd = open_rw("data.img");
+    if fd >= 0 { Some(fd) } else { None }
+}
+
+/// A new data disk: the template's blocks, in a sparse file of DATA_BYTES
+/// (the base initramfs grows its ext4 to the disk).
+#[allow(static_mut_refs)]
+fn make_data(out: i32) -> bool {
+    let t = open("datadisk.kwsparse");
+    if t < 0 { log("[nixonwasm] no datadisk.kwsparse in the boot files\n"); return false }
+    let mut h = [0u8; 24];
+    if !pread(t, h.as_mut_ptr() as usize, 24, 0) || &h[0..8] != b"KWSPARS1" { log("[nixonwasm] datadisk.kwsparse: not a kwsparse image\n"); return false }
+    let size = u64::from_le_bytes(h[8..16].try_into().unwrap());
+    let bs = u32::from_le_bytes(h[16..20].try_into().unwrap()) as usize;
+    let n = u32::from_le_bytes(h[20..24].try_into().unwrap()) as u64;
+    if bs == 0 || bs > 65536 { return false }
+    let total = size.max(DATA_BYTES);
+    if unsafe { wasi::fd_filestat_set_size(out, total as i64) } != ESUCCESS { log("[nixonwasm] data.img: cannot set its size\n"); return false }
+    let data_at = 24 + 8 * n;
+    for i in 0..n {
+        let mut ix = [0u8; 8];
+        if !pread(t, ix.as_mut_ptr() as usize, 8, 24 + 8 * i) { return false }
+        let block = u64::from_le_bytes(ix);
+        let buf = unsafe { BLOCK.as_mut_ptr() } as usize;
+        if !pread(t, buf, bs, data_at + i * bs as u64) { return false }
+        if !pwrite(out, buf, bs, block * bs as u64) { return false }
+    }
+    unsafe { wasi::fd_close(t) };
+    log_num("[nixonwasm] data/data.img made (GiB): ", total >> 30);
+    true
 }

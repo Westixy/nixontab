@@ -22,6 +22,8 @@ panic = "abort"
 default = ["threads"]
 # The console's reader thread (wasi-threads). Without: one thread, stdin read non-blocking or after a poll.
 threads = []
+# The SMP kernel (kw_secondary_entry; wasm_cpu_start starts its CPUs as threads).
+smp = ["threads"]
 # The network (WASIX sockets, wasmer --net): a user-mode gateway for the kernel's NIC.
 net = ["dep:smoltcp", "dep:linked_list_allocator"]
 
