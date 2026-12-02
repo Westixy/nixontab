@@ -22,7 +22,7 @@ let
   # unkernel's bundled command line, plus kw.root=initramfs (see above).
   # psi=0: no pressure monitor threads (psimon), which systemd would start and
   # which keep unkernel from parking the CPUs for a snapshot ("did not park").
-  cmdline = "console=hvc0 rdinit=/init kw.root=initramfs psi=0";
+  cmdline = import ./kernel-cmdline.nix;
 in
 runCommand "nixontab-guest.erofs"
 {

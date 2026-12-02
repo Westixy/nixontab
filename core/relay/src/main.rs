@@ -37,6 +37,12 @@ struct Args {
     #[arg(long)]
     open_relay: bool,
 
+    /// Serve a file or block device at a path (`/url/path=/dev/wda`, repeat):
+    /// with Range requests, its size read from its end (a block device has none
+    /// in its metadata). The nested demo serves its own disk as the image.
+    #[arg(long = "serve-device", value_name = "PATH=DEVICE")]
+    serve_device: Vec<String>,
+
     /// Ask for these credentials (HTTP Basic, `user:password`) on everything,
     /// the site and /wisp/: then it may listen on any address.
     #[arg(long, env = "NIXONTAB_BASIC_AUTH", hide_env_values = true)]
@@ -70,6 +76,11 @@ async fn main() {
         .with_state(egress)
         // ServeDir answers Range requests: the guest image is read lazily.
         .fallback_service(ServeDir::new(&args.site).append_index_html_on_directories(true))
+        // Devices served at their paths (before the site).
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::new(args.serve_device.iter().filter_map(|s| s.split_once('=')).map(|(p, d)| (p.to_owned(), PathBuf::from(d))).collect::<Vec<_>>()),
+            serve_device,
+        ))
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("cross-origin-opener-policy"),
             HeaderValue::from_static("same-origin"),
@@ -147,4 +158,62 @@ mod tests {
         assert_eq!(super::base64(b"a"), "YQ==");
         assert_eq!(super::base64(b"ab"), "YWI=");
     }
+}
+
+/// `--serve-device`: a file or block device at a path, with one Range at most.
+async fn serve_device(
+    State(devices): State<Arc<Vec<(String, PathBuf)>>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    use axum::http::{Method, header};
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let Some((_, dev)) = devices.iter().find(|(p, _)| p == req.uri().path()) else { return next.run(req).await };
+    if req.method() != Method::GET && req.method() != Method::HEAD {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let Ok(mut f) = tokio::fs::File::open(dev).await else { return StatusCode::NOT_FOUND.into_response() };
+    let Ok(size) = f.seek(std::io::SeekFrom::End(0)).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let range = req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).and_then(|r| {
+        let (a, b) = r.strip_prefix("bytes=")?.split_once('-')?;
+        if a.is_empty() {
+            let n: u64 = b.parse().ok()?;
+            Some((size.saturating_sub(n), size.checked_sub(1)?))
+        } else {
+            let start: u64 = a.parse().ok()?;
+            let end = if b.is_empty() { size.checked_sub(1)? } else { b.parse::<u64>().ok()?.min(size.checked_sub(1)?) };
+            (start <= end).then_some((start, end))
+        }
+    });
+    if req.headers().contains_key(header::RANGE) && range.is_none() {
+        return (StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{size}"))]).into_response();
+    }
+    let (start, end, status) = match range {
+        Some((s, e)) => (s, e, StatusCode::PARTIAL_CONTENT),
+        None => (0, size.saturating_sub(1), StatusCode::OK),
+    };
+    let len = if size == 0 { 0 } else { end - start + 1 };
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    if status == StatusCode::PARTIAL_CONTENT {
+        headers.insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).unwrap());
+    }
+    if req.method() == Method::HEAD {
+        return (status, headers).into_response();
+    }
+    if f.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    // Streamed in 256 KiB reads.
+    let body = futures_util::stream::unfold((f, len), |(mut f, left)| async move {
+        if left == 0 { return None }
+        let mut buf = vec![0u8; left.min(256 * 1024) as usize];
+        match f.read_exact(&mut buf).await {
+            Ok(_) => Some((Ok::<_, std::io::Error>(bytes::Bytes::from(buf)), (f, left - left.min(256 * 1024)))),
+            Err(e) => Some((Err(e), (f, 0))),
+        }
+    });
+    (status, headers, axum::body::Body::from_stream(body)).into_response()
 }

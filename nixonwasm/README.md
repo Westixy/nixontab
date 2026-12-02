@@ -222,13 +222,13 @@ an authentication.
 
 `package-nested.sh` makes `out/pkg-nested`: the package
 `westixy/nixontab-nested` and an `app.yaml` (proxy mode: nixonwasm forwards
-Edge's port 80 to the guest's 8080 on every address). The relay asks for
-credentials (`nixontab-relay --basic-auth`, HTTP Basic on the site and
-/wisp/): the password is generated into `.secret.nixontab-nested-basicauth`
-and reaches the guest on the kernel's command line (`-- --kernel-arg
-nixontab.basic_auth=…`, read from /proc/cmdline by the service); it is in
-app.yaml's cli_args, never in the package (public). The kernel prints its
-command line in the boot log. Deploy: `cd nixonwasm/out/pkg-nested &&
+Edge's port 80 to the guest's 8080 on every address; `nixontab.serve` on the
+kernel's command line starts the relay). It asks for no credentials (the
+owner's choice): /wisp/ is then an open TCP proxy from Edge's addresses.
+To ask for some: `--kernel-arg nixontab.basic_auth=user:password` in
+app.yaml's cli_args (`nixontab-relay --basic-auth`, HTTP Basic on the site
+and /wisp/; read from /proc/cmdline by the service, never in the public
+package; the kernel prints its command line in the boot log). Deploy: `cd nixonwasm/out/pkg-nested &&
 wasmer deploy`. Edge's limits (memory, package size, compiler, instance
 lifetime) are not documented; instances stop after a few idle minutes and
 each start boots NixOS again.
