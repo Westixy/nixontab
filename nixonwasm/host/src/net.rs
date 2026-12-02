@@ -35,7 +35,7 @@ unsafe impl core::alloc::GlobalAlloc for Heap {
 }
 #[global_allocator]
 static HEAP: Heap = Heap(core::cell::UnsafeCell::new(linked_list_allocator::Heap::empty()));
-const HEAP_BYTES: usize = 64 << 20;
+const HEAP_BYTES: usize = 32 << 20; // (Wasmer Edge limits an app's memory)
 
 // ---------------------------------------------------------------- WASIX
 mod sys {

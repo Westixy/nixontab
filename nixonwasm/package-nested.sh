@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The nested demo as a Wasmer Edge app: nixontab served from inside nixonwasm.
-#   IMAGE=image-server nix develop -c nixonwasm/build-wasmer.sh nixonwasm/out/server
+#   RAM_MIB=320 IMAGE=image-server nix develop -c nixonwasm/build-wasmer.sh nixonwasm/out/server-small
 #   nixonwasm/package-nested.sh
 #   cd nixonwasm/out/pkg-nested && wasmer deploy
 # Edge runs the app in proxy mode: it listens on port 80 (here: nixonwasm
@@ -11,7 +11,7 @@
 # add `--kernel-arg nixontab.basic_auth=user:password` to cli_args.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-w=${1:-$here/out/server}
+w=${1:-$here/out/server-small}
 pkg=$here/out/pkg-nested
 version=${VERSION:-0.1.0}
 rm -rf "$pkg" && mkdir -p "$pkg/boot"

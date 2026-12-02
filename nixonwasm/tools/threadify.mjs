@@ -117,19 +117,17 @@ m.addFunction("nixonwasm_init_memory", b.none, b.none, [], init);
 const start = m.getFunction(exportTarget("_start"));
 b.Function.setBody(start, m.block(null, [m.call("nixonwasm_init_memory", [], b.none), b.getFunctionInfo(start).body]));
 
-// The host's stack pointer (names are gone after wasm-merge): the only mutable
-// i32 global that starts above the kernel's RAM (1 GiB and up; asyncify's
-// own start at 0).
-let sp = null;
+// The host's stack pointer (names are gone after wasm-merge): the mutable i32
+// global with the highest start (the host lives above the kernel's RAM;
+// asyncify's own globals start at 0).
+let sp = null, best = 0;
 for (let i = 0; i < m.getNumGlobals(); i++) {
   const g = b.getGlobalInfo(m.getGlobalByIndex(i));
   if (g.type !== b.i32 || !g.mutable || !g.init) continue;
   const v = b.getExpressionInfo(g.init);
-  if (v.id === b.ConstId && v.value >= 2 ** 30) {
-    if (sp) throw new Error("two candidates for the host's stack pointer");
-    sp = g.name;
-  }
+  if (v.id === b.ConstId && v.value > best) { best = v.value; sp = g.name; }
 }
+if (best < 2 ** 24) throw new Error("no host stack pointer above the kernel's RAM");
 if (!sp) throw new Error("no host __stack_pointer");
 m.addFunction("wasi_thread_start", b.createType([b.i32, b.i32]), b.none, [], m.block(null, [
   m.global.set(sp, m.local.get(1, b.i32)),
