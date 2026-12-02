@@ -3,11 +3,29 @@
 Goal: `wasmer run nixonwasm` gives a NixOS in the terminal — nixontab's guest,
 on unkernel's kernel, with no JavaScript host: one WebAssembly package.
 
-**Verdict (2026-12-02): possible.** The two things only a JavaScript host gave
-the kernel are not needed: stack switching (JSPI) is replaced by Asyncify,
-and the JIT by unkernel's own interpreter. NixOS boots that way (8/8 in
-tests/boot.mjs), and wasmer 7.1 compiles the transformed kernel. What is
-left is engineering: a host written for WASIX instead of unkernel's JS.
+**Verdict (2026-12-02): it runs.** NixOS boots and answers on its console
+under a pure WASI runtime, with no JavaScript: unkernel's kernel
+(asyncified, patched by `kpatch.mjs`) and a host in Rust (`host/`), merged
+into one 14.5 MB module whose only imports are WASI preview 1.
+
+- **wasmtime 45**: works, interactive: systemd at 12 s, a shell on the
+  console, `systemctl is-system-running` = running, `poweroff`.
+- **wasmer 7.1**: boots fast **with `--llvm`** (systemd at 6.7 s; its default
+  compiler, cranelift, is ~20x slower on this module), but only while stdin
+  never blocks (`< /dev/null`, a pipe with data): any read of an empty pipe
+  or TTY blocks the guest until input arrives (even O_NONBLOCK, even polled),
+  so an interactive console stalls the machine. A wasmer issue; the fix on
+  our side would be a reader thread (WASIX threads: shared memory, passive
+  data segments).
+
+```bash
+nix develop -c nixonwasm/build-wasmer.sh            # -> nixonwasm/out/w/{nixonwasm.wasm,boot/}
+cd nixonwasm/out/w
+wasmtime run -W max-memory-size=4294967296 --dir boot::/boot nixonwasm.wasm
+wasmer run --llvm --volume boot:/boot nixonwasm.wasm < /dev/null   # boots; no console input
+```
+
+The JSPI-free PoC below (Node, `jspi-asyncify.mjs`) came first.
 
 ## What was tested
 
@@ -63,3 +81,38 @@ interpreter's speed is the CPU's.
 
 Rough sizes: steps 1–2 and the console + block device (a root shell in
 `wasmer run`): one to two weeks; the network: about one more; SMP and kwtty after.
+
+## The WASI host (`host/`, `kpatch.mjs`, `build-wasmer.sh`)
+
+- `kpatch.mjs`: unkernel.wasm's imports go to module `host` (its WASI ones
+  renamed `kw_wasi_*`: the host serves the kernel's fds itself), `_start`'s
+  only `memory.size` reads a constant global (the RAM: 1 GiB), `_start`
+  becomes `kw_start`; the bundled initrd and command line become files.
+- `wasm-opt --asyncify` on `host.wasm_switch_to` only: idle waits, yields and
+  exits need no suspension in a native host.
+- `host/` (Rust, `no_std`, wasm32, linked at `--global-base` = the RAM, stack
+  after its data): the tasks as Asyncify coroutines (`wasm_switch_to`: unwind
+  the current one, rewind the next or start `ret_from_fork`; at most a few
+  KiB saved each), the kernel's WASI (args = `vmlinux <cmdline>`, its "/"
+  with `initrd`, stdout/stderr, clocks, random), the idle wait in 20 ms
+  slices with the console's input read between them (it raises IRQ bit 2),
+  block device 0 = `nixos.erofs` read with `fd_pread`, block device 1 =
+  `data.img` read-write (`fd_pwrite`, flushes with `fd_datasync`): the data
+  disk, made once by `mkdata.mjs` from unkernel's template (4 GiB sparse,
+  `DATA_GIB`; the initramfs grows its ext4): `/data`, so `/home`, `/root`,
+  `/etc/nixos` and the Nix store cache persist across runs (tested: a file
+  written in `~` is there at the next boot, wasmtime), every other device
+  `-ENODEV`, no JIT.
+- `wasm-merge host.wasm kernel.async.wasm`: one memory, two tables; imports:
+  WASI preview 1 only.
+
+Found on the way: the boot directory is under wasmer's `/` preopen
+(`--volume boot:/boot` -> `boot/…`), a link out of the volume is not
+followed, a read-only file gives EPERM (wasmer opens host files read-write),
+WASI buffers must be 8-byte aligned (wasmtime checks).
+
+Known: stage 2 prints `init: line 114: /dev/fd/63: No such file or directory`
+(harmless; not checked against the JS host).
+
+Left: wasmer's console (above), the network (a user-mode stack on WASIX sockets),
+kwtty, several CPUs, a `wasmer.toml` package (`wasmer run nixonwasm`).

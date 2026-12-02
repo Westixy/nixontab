@@ -1,0 +1,19 @@
+[package]
+name = "nixonwasm-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "nixonwasm: unkernel's host for WASI (wasmer): the kernel's tasks, console and disks, linked with the kernel into one module"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"

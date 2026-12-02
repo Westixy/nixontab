@@ -1,7 +1,7 @@
 # nixonwasm: NixOS in `wasmer run` (PoC)
 
-**Status:** planned (PoC done 2026-12-02: possible; no WASIX host yet)
-**Code:** `nixonwasm/` (`build.sh`, `jspi-asyncify.mjs`, `README.md`), `tests/boot.mjs` (`JIT=0`)
+**Status:** partial (2026-12-02: NixOS boots, runs its console and keeps /data under wasmtime, no JS; wasmer boots with --llvm but its stdin blocks the guest)
+**Code:** `nixonwasm/` (`host/`, `kpatch.mjs`, `build-wasmer.sh`; the PoC `build.sh`, `jspi-asyncify.mjs`; `README.md`), `tests/boot.mjs` (`JIT=0`)
 
 ## Index
 <!-- index -->
