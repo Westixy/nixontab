@@ -2,7 +2,8 @@
 // the system: systemd up, exec as root, a pty with resize, network, Nix
 // fetching from cache.nixos.org.
 // usage: bun tests/boot.mjs <site-dir> [cpus]
-//   env: WISP=ws://127.0.0.1:8080/wisp/?grant=<g>  network through a running nixontabd
+//   env: JIT=0  interpreter only (no runtime wasm compilation: nixonwasm/)
+//        WISP=ws://127.0.0.1:8080/wisp/?grant=<g>  network through a running nixontabd
 //        (as in the browser) instead of host sockets; the grant: POST /api/session,
 //        then POST /api/llm/grant with its token (nixontabd refuses /wisp/ without one)
 const [site = "result", cpus = "4"] = process.argv.slice(2);
@@ -14,7 +15,8 @@ const net = process.env.WISP
   ? { kind: "net", backend: { kind: "wisp", servers: process.env.WISP } }
   : { kind: "net", backend: { kind: "direct" } };
 const { cmdline } = JSON.parse(await (await import("node:fs/promises")).readFile(`${site}/guest/manifest.json`, "utf8"));
-const vm = await createKernel({ distro: `${site}/guest/nixos.erofs`, cmdline, cpus: Number(cpus), net });
+// JIT=0: interpreter only (kwemu), as a host without runtime wasm compilation (nixonwasm/).
+const vm = await createKernel({ distro: `${site}/guest/nixos.erofs`, cmdline, cpus: Number(cpus), net, jit: process.env.JIT !== "0" });
 let log = "";
 vm.onOutput((b) => { log += new TextDecoder().decode(b); });
 const fail = async (why) => {
