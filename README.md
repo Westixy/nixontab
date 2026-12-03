@@ -1,5 +1,7 @@
 # nixontab
 
+![NixOS booted in a browser tab from the nested demo on Wasmer Edge: ufetch, then nix run nixpkgs#hello](doc/images/cover.png)
+
 > [!WARNING]
 > **An experiment, not a product. It is not maintained.**
 >
