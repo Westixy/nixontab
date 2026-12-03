@@ -112,6 +112,8 @@ sleep infinity | wasmer run --llvm --net --volume boot:/boot nixonwasm.wasm -- \
 
 ### Mowgli
 
+![Mowgli: the code workbench, the machine monitor, a terminal and Baloo, the assistant, side by side](doc/images/mowgli.png)
+
 The repository's root flake is Mowgli, a distribution built on nixontab
 (through a flake input on `core/`): a VS Code-style workbench
 ([monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api)), an AI
