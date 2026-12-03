@@ -206,7 +206,7 @@ guest, then nixonwasm's gateway, then wasmer's sockets.
 ```bash
 IMAGE=image-server nix develop -c nixonwasm/build-wasmer.sh nixonwasm/out/server
 cd nixonwasm/out/server
-sleep infinity | wasmer run --llvm --net --volume boot:/boot nixonwasm.wasm -- --cpus 4 --forward 8080:8080
+sleep infinity | wasmer run --llvm --net --volume boot:/boot nixonwasm.wasm -- --cpus 4 --forward 8080:8080 --kernel-arg nixontab.serve
 # then http://127.0.0.1:8080 (core/tests/demo.mjs with BASE_URL=http://127.0.0.1:8080/)
 ```
 
@@ -214,7 +214,7 @@ Measured (2026-12-02, wasmer 7.1, 4 CPUs): the site answers ~65 s after
 `wasmer run` (LLVM's compile included), the inner image is served at
 ~228 MB/s (50 MB), and in Chromium the tab's NixOS boots in 24 s, its
 terminal answers and its network reaches cache.nixos.org (core/tests/demo.mjs:
-ALL PASS). The server image is 589 MB (it carries the tab's image).
+ALL PASS). The server image (301 MB) is also the tab's: the relay serves its own /dev/wda.
 The relay has no accounts: keep the forwarded port on loopback, or behind
 an authentication.
 
